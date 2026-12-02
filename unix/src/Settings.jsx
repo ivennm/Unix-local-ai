@@ -202,6 +202,72 @@ function VoiceSettings({ prefs, onPrefs, ttsReady, sttReady }) {
   )
 }
 
+// "Check for updates": only runs when clicked. An update replaces the whole app (interface and engine
+// management); downloaded engines, models, chats and settings are kept.
+function UpdateBox() {
+  const api = window.unixAPI
+  const [s, setS] = useState({ state: 'idle' })
+  useEffect(() => {
+    if (!api) return undefined
+    api.updateStatus().then(setS)
+    return api.onUpdateStatus(setS)
+  }, [])
+  if (!api) return null
+  const mb = s.bytes ? ` of ${Math.round(s.bytes / 1e6)} MB` : ''
+  return (
+    <div className="update-box">
+      <div className="update-row">
+        {s.state === 'idle' && <span className="dim small">Updates are only checked when you click the button.</span>}
+        {s.state === 'checking' && <span className="small">Checking GitHub for a newer version…</span>}
+        {s.state === 'latest' && <span className="small ok-text">You have the latest version.</span>}
+        {s.state === 'dev' && <span className="dim small">Updates work in the installed app, not in development mode.</span>}
+        {s.state === 'available' && (
+          <span className="small">
+            <strong>Version {s.version} is available</strong> (you have {s.current}).
+          </span>
+        )}
+        {s.state === 'downloading' && <span className="small">Downloading the update… {s.percent || 0}%{mb}</span>}
+        {s.state === 'ready' && <span className="small ok-text">The update is ready to install.</span>}
+        {s.state === 'error' && <span className="small bad">{s.error}</span>}
+
+        <span className="update-actions">
+          {['idle', 'latest', 'error', 'dev'].includes(s.state) && (
+            <button className="ghost small-btn" onClick={() => api.checkForUpdates()}>
+              Check for updates
+            </button>
+          )}
+          {s.state === 'available' && (
+            <button className="primary small-btn" onClick={() => api.downloadUpdate()}>
+              Download update
+            </button>
+          )}
+          {s.state === 'ready' && (
+            <button className="primary small-btn" onClick={() => api.installUpdate()}>
+              Restart and update
+            </button>
+          )}
+          {s.state === 'error' && (
+            <button className="ghost small-btn" onClick={() => api.openReleasesPage()}>
+              Open releases page
+            </button>
+          )}
+        </span>
+      </div>
+      {s.state === 'downloading' && (
+        <div className="bar">
+          <div className="bar-fill" style={{ width: `${s.percent || 0}%` }} />
+        </div>
+      )}
+      {(s.state === 'available' || s.state === 'ready') && s.notes && <pre className="update-notes">{s.notes}</pre>}
+      {s.state === 'ready' && (
+        <div className="dim small">
+          Unix will close, install the update and open again. Your models, chats and settings are kept.
+        </div>
+      )}
+    </div>
+  )
+}
+
 // App version and the licences of the software Unix downloads.
 function About() {
   const [about, setAbout] = useState(null)
@@ -215,6 +281,7 @@ function About() {
       <p className="small">
         Unix {about ? `v${about.version}` : ''} · runs AI models on this PC. Nothing you type leaves it.
       </p>
+      <UpdateBox />
       <p className="dim small">
         Models are downloaded from Hugging Face and the Ollama library; each model's licence is linked in the Models
         section above. Unix uses Ollama to run them:

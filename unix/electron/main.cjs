@@ -11,6 +11,7 @@ const { listModelsOnDisk, createPuller } = require('./models.cjs')
 const comfyLib = require('./comfy.cjs')
 const voiceLib = require('./voice.cjs')
 const dl = require('./downloads.cjs')
+const { createUpdater } = require('./updater.cjs')
 const CATALOG = require('./catalog.json')
 
 // Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
@@ -540,6 +541,25 @@ ipcMain.handle('app:about', async () => ({
     },
   ],
 }))
+
+// ---------- Updates (Settings → About; only when the user clicks) ----------
+
+const updater = createUpdater({ onStatus: (s) => send('update:status', s) })
+const PUBLISH = (() => {
+  try {
+    const p = require('../package.json').build.publish
+    return Array.isArray(p) ? p[0] : p
+  } catch {
+    return null
+  }
+})()
+ipcMain.handle('update:status', () => updater.getStatus())
+ipcMain.handle('update:check', () => updater.check())
+ipcMain.handle('update:download', () => updater.download())
+ipcMain.handle('update:install', () => updater.install())
+ipcMain.handle('update:releasesPage', () => {
+  if (PUBLISH?.owner && PUBLISH?.repo) shell.openExternal(`https://github.com/${PUBLISH.owner}/${PUBLISH.repo}/releases`)
+})
 
 ipcMain.handle('engine:status', () => engine.getStatus())
 ipcMain.handle('engine:restart', () => engine.restart())

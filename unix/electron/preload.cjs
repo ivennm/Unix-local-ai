@@ -8,6 +8,17 @@ contextBridge.exposeInMainWorld('unixAPI', {
   ollamaUrl: urlArg ? urlArg.slice('--unix-ollama-url='.length) : 'http://127.0.0.1:11435',
   // Setup (first run)
   getAbout: () => ipcRenderer.invoke('app:about'),
+  // Updates
+  updateStatus: () => ipcRenderer.invoke('update:status'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  openReleasesPage: () => ipcRenderer.invoke('update:releasesPage'),
+  onUpdateStatus: (cb) => {
+    const handler = (_e, s) => cb(s)
+    ipcRenderer.on('update:status', handler)
+    return () => ipcRenderer.removeListener('update:status', handler)
+  },
   // Voice (sherpa-onnx)
   transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
   speak: (text, opts) => ipcRenderer.invoke('voice:speak', text, opts),

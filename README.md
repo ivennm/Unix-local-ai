@@ -35,7 +35,7 @@ Picks marked **Experimental** in the app haven't been measured on that kind of h
 
 ## Install
 
-1. Download `Unix Setup <version>.exe` from [Releases](../../releases).
+1. Download `Unix-Setup-<version>.exe` from [Releases](../../releases).
 2. Run it. The installer is **not code-signed yet**, so Windows may warn you:
    - **SmartScreen** ("Windows protected your PC"): click **More info**, then **Run anyway**.
    - **Smart App Control** may block it outright. If that happens, download the latest release again later, or turn Smart App Control off.

@@ -1,2 +1,12 @@
-node_modules
-dist
+# Dependencies and build output
+node_modules/
+dist/
+
+# Installers: too big for git (GitHub's limit is 100 MB per file). They go on a GitHub Release instead.
+release/
+
+# Logs and OS clutter
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
