@@ -1,0 +1,640 @@
+// Electron shell for Unix: window + file-based storage in user-chosen folders.
+const { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, net } = require('electron')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+const os = require('node:os')
+const fs = require('node:fs/promises')
+const { createEngine, OLLAMA_URL } = require('./ollama-process.cjs')
+const { scanHardware, freeDiskGb } = require('./hardware.cjs')
+const { ensureRuntime, runtimeStatus } = require('./runtime.cjs')
+const { listModelsOnDisk, createPuller } = require('./models.cjs')
+const comfyLib = require('./comfy.cjs')
+const voiceLib = require('./voice.cjs')
+const dl = require('./downloads.cjs')
+const CATALOG = require('./catalog.json')
+
+// Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'unix-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+])
+
+// One app, one Ollama: a second launch just focuses the open window.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+
+const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
+const DEFAULTS = () => ({
+  chatsDir: path.join(app.getPath('documents'), 'Unix', 'Chats'),
+  imagesDir: path.join(app.getPath('documents'), 'Unix', 'Images'),
+})
+
+const MODEL_NAME = /^[\w.\-:/]+$/
+
+// Settings saved by setup (Phase 4):
+//   setupDone: boolean, setupStage: 'download' while setup is downloading (so a restart resumes there),
+//   modelsDir: Ollama's models folder (OLLAMA_MODELS), features: { [featureId]: catalog model id } the user picked,
+//   pendingPulls: model names requested but not finished (shown as "Download incomplete").
+let settings
+let mainWindow = null
+
+const send = (channel, data) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data)
+}
+
+const engine = createEngine({
+  userData: app.getPath('userData'),
+  getModelsDir: () => settings?.modelsDir || null, // null = Ollama's default (~/.ollama/models)
+  onStatus: (status) => send('engine:status', status),
+})
+
+// Downloads: Ollama models go through Ollama's /api/pull; image/video models are plain file downloads.
+// Both report into one jobs map (keyed by catalog model name), sent to the page as 'pull:progress'.
+const allJobs = () => ({ ...puller.snapshot(), ...files.snapshot() })
+function onJobsChange() {
+  const jobs = allJobs()
+  // Remember unfinished downloads across restarts. Finished or skipped ones are forgotten.
+  const pending = new Set(settings.pendingPulls || [])
+  for (const [model, j] of Object.entries(jobs)) {
+    if (j.state === 'done' || j.state === 'cancelled') pending.delete(model)
+    else pending.add(model)
+  }
+  setPending([...pending])
+  send('pull:progress', { jobs, pending: settings.pendingPulls || [] })
+}
+const puller = createPuller({ url: OLLAMA_URL, onChange: onJobsChange, onPendingChange: () => {} })
+// Catalog entries downloaded as plain files/archives (image, video, voice) rather than through Ollama.
+const fileEntry = (model) => CATALOG.models.find((m) => (m.files || m.archive) && m.model === model)
+const userData = app.getPath('userData')
+const RUNTIMES = {
+  comfyui: {
+    name: 'the image engine (ComfyUI)',
+    installed: () => comfyLib.comfyRuntimeStatus(userData).installed,
+    sizeBytes: comfyLib.comfyRuntimeStatus(userData).sizeBytes,
+    ensure: (o) => comfyLib.ensureComfyRuntime(userData, o),
+  },
+  voice: {
+    name: 'the voice engine (sherpa-onnx)',
+    installed: () => voiceLib.voiceRuntimeStatus(userData).installed,
+    sizeBytes: voiceLib.voiceRuntimeStatus(userData).sizeBytes,
+    ensure: (o) => voiceLib.ensureVoiceRuntime(userData, o),
+  },
+}
+const files = dl.createFileQueue({
+  getModelsDir: () => currentModelsDir(),
+  getEntry: fileEntry,
+  runtimeFor: (entry) => RUNTIMES[entry.store] || null,
+  onChange: onJobsChange,
+})
+
+// ComfyUI (image/video). Started on first use, stopped with the app.
+const comfy = comfyLib.createComfy({
+  userData: app.getPath('userData'),
+  getModelsDir: () => currentModelsDir(),
+  onStatus: (status) => send('comfy:status', status),
+})
+
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
+// Write to a temp file then rename, so a crash mid-write never leaves a half-written chat.
+async function writeJson(file, data) {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = file + '.tmp'
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
+  await fs.rename(tmp, file)
+}
+
+async function loadSettings() {
+  settings = { ...DEFAULTS(), ...(await readJson(SETTINGS_FILE, {})) }
+  // Setup was finished but Unix's own Ollama is gone (e.g. uninstalled and reinstalled):
+  // reopen setup at the Download step, which fetches it again and re-checks the models.
+  if (settings.setupDone && !runtimeStatus(app.getPath('userData')).installed && settings.features && settings.modelsDir) {
+    settings.setupDone = false
+    settings.setupStage = 'download'
+    await writeJson(SETTINGS_FILE, settings)
+  }
+  await writeUninstallHint()
+  await fs.mkdir(path.join(settings.chatsDir, 'chats'), { recursive: true }).catch(() => {})
+  await fs.mkdir(settings.imagesDir, { recursive: true }).catch(() => {})
+}
+
+const chatsFolder = () => path.join(settings.chatsDir, 'chats')
+const projectsFile = () => path.join(settings.chatsDir, 'projects.json')
+
+function chatFile(id) {
+  if (!/^[a-z0-9-]+$/i.test(String(id))) throw new Error('Bad chat id')
+  return path.join(chatsFolder(), `${id}.json`)
+}
+
+ipcMain.handle('settings:get', () => settings)
+
+ipcMain.handle('dialog:pickFolder', async (e, title) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: title || 'Choose a folder',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return r.canceled ? null : r.filePaths[0]
+})
+
+// Move chat storage: copy everything that isn't already at the destination, keep the old copy.
+ipcMain.handle('settings:setChatsDir', async (_e, dir) => {
+  const dest = path.join(dir, 'chats')
+  await fs.mkdir(dest, { recursive: true })
+  const files = await fs.readdir(chatsFolder()).catch(() => [])
+  for (const f of files.filter((f) => f.endsWith('.json'))) {
+    await fs.copyFile(path.join(chatsFolder(), f), path.join(dest, f), fs.constants.COPYFILE_EXCL).catch(() => {})
+  }
+  await fs
+    .copyFile(projectsFile(), path.join(dir, 'projects.json'), fs.constants.COPYFILE_EXCL)
+    .catch(() => {})
+  settings.chatsDir = dir
+  await writeJson(SETTINGS_FILE, settings)
+  return settings
+})
+
+ipcMain.handle('settings:setImagesDir', async (_e, dir) => {
+  await fs.mkdir(dir, { recursive: true })
+  // Older chats still show images saved in earlier folders.
+  settings.pastImagesDirs = [...new Set([...(settings.pastImagesDirs || []), settings.imagesDir])]
+  settings.imagesDir = dir
+  await writeJson(SETTINGS_FILE, settings)
+  return settings
+})
+
+// Hardware doesn't change while the app runs, so scan once unless asked to re-scan.
+let hardware = null
+ipcMain.handle('hardware:scan', async (_e, force) => {
+  if (!hardware || force) hardware = scanHardware()
+  return hardware
+})
+ipcMain.handle('disk:free', (_e, dir) => freeDiskGb(String(dir)))
+
+// The uninstaller (build/installer.nsh) offers to delete the models folder. It reads the path from this
+// file (UTF-16LE, no BOM). It is only written for a folder no other Ollama install uses.
+async function writeUninstallHint() {
+  const file = path.join(app.getPath('userData'), 'uninstall-models-dir.txt')
+  const dir = settings.modelsDir
+  if (dir && !samePath(dir, systemModelsDir())) await fs.writeFile(file, Buffer.from(dir, 'utf16le')).catch(() => {})
+  else await fs.rm(file, { force: true }).catch(() => {})
+}
+
+function setPending(list) {
+  if (list.join('|') === (settings.pendingPulls || []).join('|')) return
+  settings.pendingPulls = list
+  writeJson(SETTINGS_FILE, settings).catch(() => {})
+}
+
+// The folder Ollama uses when the user hasn't picked one, and the one a separately installed Ollama uses.
+const systemModelsDir = () => process.env.OLLAMA_MODELS || path.join(os.homedir(), '.ollama', 'models')
+const currentModelsDir = () => settings.modelsDir || systemModelsDir()
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+
+// ---------- Setup (first run) ----------
+
+// Where an existing Ollama install keeps its models, if it has any.
+async function existingOllamaModels() {
+  const dir = process.env.OLLAMA_MODELS || path.join(os.homedir(), '.ollama', 'models')
+  const models = await listModelsOnDisk(dir)
+  return models.length ? { dir, models } : null
+}
+
+ipcMain.handle('setup:info', async () => ({
+  suggestedModelsDir: path.join(app.getPath('documents'), 'Unix', 'Models'),
+  existing: await existingOllamaModels(),
+  runtime: runtimeStatus(app.getPath('userData')),
+  comfyRuntime: comfyLib.comfyRuntimeStatus(app.getPath('userData')),
+  voiceRuntime: voiceLib.voiceRuntimeStatus(app.getPath('userData')),
+}))
+
+ipcMain.handle('models:onDisk', (_e, dir) => listModelsOnDisk(String(dir)))
+
+const SETUP_KEYS = ['modelsDir', 'features', 'setupStage', 'setupDone']
+ipcMain.handle('settings:update', async (_e, patch) => {
+  const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => SETUP_KEYS.includes(k)))
+  const dirChanged = 'modelsDir' in clean && clean.modelsDir !== settings.modelsDir
+  if (clean.modelsDir) await fs.mkdir(clean.modelsDir, { recursive: true })
+  Object.assign(settings, clean)
+  await writeJson(SETTINGS_FILE, settings)
+  await writeUninstallHint()
+  // Ollama reads OLLAMA_MODELS at startup, so a new folder needs a restart.
+  const running = ['ready', 'starting'].includes(engine.getStatus().state)
+  if (dirChanged && running) await engine.restart()
+  return settings
+})
+
+let runtimeJob = null
+ipcMain.handle('runtime:status', () => runtimeStatus(app.getPath('userData')))
+ipcMain.handle('runtime:ensure', () => {
+  if (!runtimeJob) {
+    runtimeJob = (async () => {
+      try {
+        if (!hardware) hardware = scanHardware()
+        const hw = await hardware
+        await ensureRuntime(app.getPath('userData'), {
+          gpuVendor: hw.gpu?.vendor || null,
+          onProgress: (p) => send('runtime:progress', p),
+        })
+        return { ok: true }
+      } catch (e) {
+        send('runtime:progress', { stage: 'error', error: String(e.message || e) })
+        return { ok: false, error: String(e.message || e) }
+      } finally {
+        runtimeJob = null
+      }
+    })()
+  }
+  return runtimeJob
+})
+
+// Starts Ollama if it isn't running; resolves once it's ready (or failed).
+ipcMain.handle('engine:start', async () => {
+  if (engine.getStatus().state !== 'ready') await engine.start()
+  return engine.getStatus()
+})
+
+ipcMain.handle('pull:start', (_e, models) => {
+  const list = (models || []).map(String).filter((m) => MODEL_NAME.test(m))
+  files.start(list.filter((m) => fileEntry(m)))
+  puller.start(list.filter((m) => !fileEntry(m)))
+})
+ipcMain.handle('pull:cancel', (_e, model) => {
+  const m = String(model)
+  if (fileEntry(m)) files.cancel(m)
+  else puller.cancel(m)
+})
+// Forget an unfinished download (it stops showing as "Download incomplete").
+ipcMain.handle('pull:forget', (_e, model) => {
+  const m = String(model)
+  if (fileEntry(m)) files.cancel(m)
+  else puller.cancel(m)
+  setPending((settings.pendingPulls || []).filter((x) => x !== m))
+  send('pull:progress', { jobs: allJobs(), pending: settings.pendingPulls })
+})
+
+// ---------- Settings → Models ----------
+
+ipcMain.handle('models:info', async () => {
+  const dir = currentModelsDir()
+  // Real disk use: models can share files (e.g. an alias of another model), so sum the blob files once.
+  const blobs = [
+    ...(await listFiles(path.join(dir, 'blobs'))),
+    ...(await listFiles(path.join(dir, 'comfyui'))),
+    ...(await listFiles(path.join(dir, 'voice'))),
+  ]
+  return {
+    dir,
+    usedGb: blobs.reduce((n, f) => n + f.size, 0) / 1e9,
+    // A separately installed Ollama (e.g. the one Cline uses) reads the same folder.
+    shared: samePath(dir, systemModelsDir()),
+    freeGb: await freeDiskGb(dir),
+  }
+})
+
+ipcMain.handle('models:delete', async (_e, model) => {
+  const name = String(model)
+  if (!MODEL_NAME.test(name)) return { ok: false, error: 'Bad model name' }
+  const entry = fileEntry(name)
+  if (entry) {
+    if (entry.store === 'comfyui') await comfy.stop() // release file handles before deleting
+    await dl.deleteEntry(currentModelsDir(), entry, CATALOG)
+    setPending((settings.pendingPulls || []).filter((m) => m !== name))
+    return { ok: true }
+  }
+  try {
+    const r = await fetch(`${OLLAMA_URL}/api/delete`, { method: 'DELETE', body: JSON.stringify({ model: name }) })
+    if (!r.ok && r.status !== 404) return { ok: false, error: `Ollama /api/delete: HTTP ${r.status}` }
+    setPending((settings.pendingPulls || []).filter((m) => m !== name))
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  }
+})
+
+async function listFiles(root) {
+  const out = []
+  const entries = await fs.readdir(root, { recursive: true, withFileTypes: true }).catch(() => [])
+  for (const f of entries) {
+    if (!f.isFile() || f.name.includes('-partial')) continue
+    const full = path.join(f.parentPath ?? f.path, f.name)
+    const { size } = await fs.stat(full)
+    out.push({ rel: path.relative(root, full), size })
+  }
+  return out
+}
+
+// Switch the models folder. copy=true copies everything Ollama has stored (the whole folder, as is),
+// skipping files that are already there. The old folder is kept; the user can delete it afterwards.
+let moving = false
+ipcMain.handle('models:move', async (_e, destDir, copy) => {
+  if (moving) return { ok: false, error: 'Already moving.' }
+  if (puller.pending().length || files.pending().length) {
+    return { ok: false, error: 'Wait for the downloads to finish (or cancel them) first.' }
+  }
+  const src = currentModelsDir()
+  const dest = path.resolve(String(destDir))
+  if (samePath(src, dest)) return { ok: true, oldDir: null }
+  const inside = (a, b) => path.resolve(a).toLowerCase().startsWith(path.resolve(b).toLowerCase() + path.sep)
+  if (inside(dest, src) || inside(src, dest)) {
+    return { ok: false, error: 'Pick a folder that is not inside the current one (or the other way round).' }
+  }
+  moving = true
+  try {
+    await fs.mkdir(dest, { recursive: true })
+    if (copy) {
+      const files = await listFiles(src)
+      const total = files.reduce((n, f) => n + f.size, 0)
+      const free = await freeDiskGb(dest)
+      if (free !== null && free * 1024 ** 3 < total + 1024 ** 3) {
+        return { ok: false, error: `Not enough space: needs ${(total / 1e9).toFixed(1)} GB, ${free} GB free.` }
+      }
+      let completed = 0
+      let lastEmit = 0
+      for (const f of files) {
+        const target = path.join(dest, f.rel)
+        const existing = await fs.stat(target).catch(() => null)
+        if (!existing || existing.size !== f.size) {
+          await fs.mkdir(path.dirname(target), { recursive: true })
+          await fs.copyFile(path.join(src, f.rel), target + '.copying')
+          await fs.rename(target + '.copying', target)
+        }
+        completed += f.size
+        if (Date.now() - lastEmit > 250) {
+          lastEmit = Date.now()
+          send('move:progress', { completed, total })
+        }
+      }
+      send('move:progress', { completed: total, total })
+    }
+    settings.modelsDir = dest
+    await writeJson(SETTINGS_FILE, settings)
+    await writeUninstallHint()
+    if (['ready', 'starting'].includes(engine.getStatus().state)) await engine.restart()
+    await comfy.stop() // starts again on next use, with the new folder
+    // Never offer to delete the folder a separately installed Ollama uses.
+    return { ok: true, oldDir: copy && !samePath(src, systemModelsDir()) ? src : null }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  } finally {
+    moving = false
+  }
+})
+
+// Delete an old models folder after a move. Refuses the folder in use and the shared system folder.
+ipcMain.handle('models:deleteFolder', async (_e, dir) => {
+  const d = path.resolve(String(dir))
+  if (samePath(d, currentModelsDir()) || samePath(d, systemModelsDir())) return { ok: false, error: 'That folder is in use.' }
+  const looksLikeModels = await fs
+    .stat(path.join(d, 'blobs'))
+    .then((s) => s.isDirectory())
+    .catch(() => false)
+  if (!looksLikeModels) return { ok: false, error: "That doesn't look like a models folder." }
+  await fs.rm(d, { recursive: true, force: true })
+  return { ok: true }
+})
+ipcMain.handle('pull:status', () => ({ jobs: allJobs(), pending: settings.pendingPulls || [] }))
+
+// ---------- Image & video (ComfyUI) ----------
+
+// Image/video/voice models that are fully on disk (catalog model names).
+ipcMain.handle('comfy:installed', () => dl.installedFileModels(currentModelsDir(), CATALOG))
+ipcMain.handle('comfy:status', () => comfy.getStatus())
+ipcMain.handle('comfy:openLog', () => shell.openPath(comfy.logFile))
+
+// Free the GPU for ComfyUI: unload whatever Ollama has loaded.
+async function unloadOllamaModels() {
+  try {
+    const { models = [] } = await (await fetch(`${OLLAMA_URL}/api/ps`)).json()
+    await Promise.all(
+      models.map((m) =>
+        fetch(`${OLLAMA_URL}/api/generate`, { method: 'POST', body: JSON.stringify({ model: m.name, keep_alive: 0 }) })
+      )
+    )
+  } catch {}
+}
+
+let mediaBusy = false
+// req: { jobId, modelId (catalog id), prompt, aspect, seconds }
+ipcMain.handle('media:generate', async (_e, req) => {
+  const entry = CATALOG.models.find((m) => m.comfy && m.id === req?.modelId)
+  if (!entry) return { ok: false, error: 'Unknown image/video model.' }
+  if (!dl.entryReady(currentModelsDir(), entry)) {
+    return { ok: false, error: `${entry.name} is not downloaded yet. Get it in Settings → Models.` }
+  }
+  if (mediaBusy) return { ok: false, error: 'Already generating. Wait for it to finish or stop it.' }
+  mediaBusy = true
+  const progress = (p) => send('media:progress', { jobId: req.jobId, ...p })
+  const started = Date.now()
+  try {
+    await unloadOllamaModels()
+    progress({ stage: comfy.getStatus().state === 'ready' ? 'queued' : 'starting' })
+    const { workflow, seed } = comfyLib.buildWorkflow(entry, {
+      prompt: String(req.prompt || ''),
+      aspect: req.aspect,
+      seconds: Number(req.seconds) || 3,
+    })
+    const outputs = await comfy.runWorkflow(workflow, { onProgress: progress })
+    await fs.mkdir(settings.imagesDir, { recursive: true })
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    const saved = []
+    for (const [i, src] of outputs.entries()) {
+      const ext = path.extname(src).toLowerCase()
+      const name = `${entry.feature}-${stamp}${outputs.length > 1 ? '-' + (i + 1) : ''}${ext}`
+      const dest = path.join(settings.imagesDir, name)
+      await fs.copyFile(src, dest)
+      await fs.rm(src, { force: true })
+      saved.push({ path: dest, type: ['.mp4', '.webm', '.mov', '.mkv'].includes(ext) ? 'video' : 'image' })
+    }
+    if (!saved.length) return { ok: false, error: 'ComfyUI finished but produced no file.' }
+    return { ok: true, files: saved, seed, took: Math.round((Date.now() - started) / 1000) }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e), log: comfy.getStatus().log }
+  } finally {
+    mediaBusy = false
+  }
+})
+ipcMain.handle('media:stop', () => comfy.interrupt())
+
+// ---------- Voice (sherpa-onnx, CPU) ----------
+
+const voiceTmp = () => path.join(userData, 'voice-tmp')
+// The model for a voice feature: the user's pick if it's on disk, else any installed one.
+function voiceEntry(feature) {
+  const options = CATALOG.models.filter((m) => m.feature === feature && dl.entryReady(currentModelsDir(), m))
+  return options.find((m) => m.id === settings.features?.[feature]) || options[0] || null
+}
+
+// wav: Uint8Array of a 16 kHz mono 16-bit WAV recorded in the page.
+ipcMain.handle('voice:transcribe', async (_e, wav) => {
+  const entry = voiceEntry('stt')
+  if (!entry) return { ok: false, error: 'Speech to text is not downloaded. Get it in Settings → Models.' }
+  if (!voiceLib.voiceRuntimeStatus(userData).installed) return { ok: false, error: 'The voice engine is missing. Download the model again.' }
+  await fs.mkdir(voiceTmp(), { recursive: true })
+  const file = path.join(voiceTmp(), `in-${Date.now()}.wav`)
+  try {
+    await fs.writeFile(file, Buffer.from(wav))
+    const started = Date.now()
+    const text = await voiceLib.transcribe(userData, dl.archiveDir(currentModelsDir(), entry), file)
+    return { ok: true, text, ms: Date.now() - started }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  } finally {
+    await fs.rm(file, { force: true })
+  }
+})
+
+// Returns the WAV bytes of `text` (markdown is cleaned up first). opts: { sid, speed }
+ipcMain.handle('voice:speak', async (_e, text, opts = {}) => {
+  const entry = voiceEntry('tts')
+  if (!entry) return { ok: false, error: 'Text to speech is not downloaded. Get it in Settings → Models.' }
+  const plain = voiceLib.speakableText(text).slice(0, 4000)
+  if (!plain) return { ok: false, error: 'Nothing to read.' }
+  await fs.mkdir(voiceTmp(), { recursive: true })
+  const file = path.join(voiceTmp(), `out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.wav`)
+  try {
+    const started = Date.now()
+    await voiceLib.speak(userData, dl.archiveDir(currentModelsDir(), entry), plain, { ...opts, outPath: file })
+    return { ok: true, audio: new Uint8Array(await fs.readFile(file)), ms: Date.now() - started }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  } finally {
+    await fs.rm(file, { force: true })
+  }
+})
+ipcMain.handle('voice:stop', () => voiceLib.stopAll())
+// Before a chat model loads: make ComfyUI give the VRAM back.
+ipcMain.handle('media:free', () => comfy.free())
+
+const mediaRoots = () => [settings.imagesDir, ...(settings.pastImagesDirs || [])].filter(Boolean)
+const inMediaRoot = (p) => {
+  const full = path.resolve(p).toLowerCase()
+  return mediaRoots().some((r) => full.startsWith(path.resolve(r).toLowerCase() + path.sep))
+}
+ipcMain.handle('media:toGif', async (_e, videoPath) => {
+  if (!inMediaRoot(String(videoPath))) return { ok: false, error: 'Not a generated video.' }
+  try {
+    const gif = String(videoPath).replace(/\.[^.\\/]+$/, '') + '.gif'
+    await comfy.toGif(String(videoPath), gif)
+    return { ok: true, path: gif }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  }
+})
+ipcMain.handle('media:show', (_e, p) => {
+  if (inMediaRoot(String(p))) shell.showItemInFolder(String(p))
+})
+ipcMain.handle('media:open', (_e, p) => {
+  if (inMediaRoot(String(p))) shell.openPath(String(p))
+})
+
+ipcMain.handle('app:about', async () => ({
+  version: app.getVersion(),
+  licenses: [
+    {
+      name: 'Ollama',
+      url: 'https://github.com/ollama/ollama',
+      text: await fs.readFile(path.join(__dirname, 'licenses', 'ollama-LICENSE.txt'), 'utf8').catch(() => 'MIT License'),
+    },
+  ],
+}))
+
+ipcMain.handle('engine:status', () => engine.getStatus())
+ipcMain.handle('engine:restart', () => engine.restart())
+ipcMain.handle('engine:openLog', () => shell.openPath(engine.logFile))
+
+ipcMain.handle('folder:open', (_e, dir) => shell.openPath(dir))
+
+ipcMain.handle('chats:list', async () => {
+  const files = await fs.readdir(chatsFolder()).catch(() => [])
+  const chats = await Promise.all(
+    files.filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(chatsFolder(), f), null))
+  )
+  return chats.filter(Boolean)
+})
+ipcMain.handle('chats:save', (_e, chat) => writeJson(chatFile(chat.id), chat))
+ipcMain.handle('chats:delete', (_e, id) => fs.rm(chatFile(id), { force: true }))
+
+ipcMain.handle('projects:list', () => readJson(projectsFile(), []))
+ipcMain.handle('projects:save', (_e, projects) => writeJson(projectsFile(), projects))
+
+function createWindow() {
+  const win = (mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 760,
+    minHeight: 500,
+    backgroundColor: '#1a1c21',
+    title: 'Unix',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      additionalArguments: [`--unix-ollama-url=${OLLAMA_URL}`],
+    },
+  }))
+  // Links in chat replies open in the normal browser, not inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // `npm run app:dev` passes --dev to use the live Vite server (hot reload).
+  if (!app.isPackaged && process.argv.includes('--dev')) win.loadURL('http://127.0.0.1:5173')
+  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+}
+
+app.whenReady().then(async () => {
+  await loadSettings()
+  // The packaged page is file://, so let it read the local Ollama API's responses.
+  session.defaultSession.webRequest.onHeadersReceived(
+    { urls: [`${OLLAMA_URL}/*`] },
+    (details, cb) => {
+      const h = details.responseHeaders || {}
+      for (const k of Object.keys(h)) if (k.toLowerCase() === 'access-control-allow-origin') delete h[k]
+      h['Access-Control-Allow-Origin'] = ['*']
+      cb({ responseHeaders: h })
+    }
+  )
+  // unix-media://file/?path=<file>: generated images/videos, only from the images folder(s).
+  protocol.handle('unix-media', (req) => {
+    const p = new URL(req.url).searchParams.get('path') || ''
+    if (!inMediaRoot(p)) return new Response('Not found', { status: 404 })
+    return net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
+  })
+  createWindow()
+  // The window shows "Starting engine…" until it's ready. Before setup is done, setup starts it
+  // (after downloading Ollama and choosing the models folder).
+  if (settings.setupDone) engine.start()
+})
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
+
+// Closing the window quits the app completely: no tray icon, nothing left in the background.
+app.on('window-all-closed', () => app.quit())
+
+// Stop Ollama (and the runners holding VRAM) before the app exits.
+let shutdownDone = false
+app.on('before-quit', (e) => {
+  if (shutdownDone) return
+  e.preventDefault()
+  voiceLib.stopAll()
+  Promise.all([engine.stop(), comfy.stop()])
+    .catch(() => {})
+    .finally(() => {
+      shutdownDone = true
+      app.quit()
+    })
+})
+// Safety net if the process exits without going through before-quit.
+process.on('exit', () => {
+  voiceLib.stopAll()
+  engine.killSync()
+  comfy.killSync()
+})

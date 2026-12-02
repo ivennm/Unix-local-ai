@@ -1,0 +1,313 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUpIcon, StopIcon, FolderIcon, MicIcon } from './Icons.jsx'
+import { startRecording, MAX_RECORD_SECONDS } from './speech.js'
+
+export function shortName(name) {
+  return name.replace(/^hf\.co\/[^/]+\//, '').replace(/-GGUF/i, '')
+}
+
+// Message box with the project + model pickers underneath (like the home screen in the reference).
+export default function Composer({
+  placeholder,
+  status,
+  onSend,
+  onStop,
+  model,
+  onModel,
+  installed,
+  features, // per-feature states from modelState.js
+  modelsLoaded, // false until the engine has listed its models
+  mediaKind, // 'image' | 'video' when an image/video feature is selected
+  mediaOpts, // { aspect, seconds }
+  onMediaOpts,
+  onGetModel, // (featureId) → open Settings → Models at that feature
+  sttReady, // speech-to-text model downloaded → show the microphone button
+  onError,
+  projects,
+  projectId,
+  onProject, // null = project is fixed for this chat
+  autoFocus,
+}) {
+  const [text, setText] = useState('')
+  const ref = useRef(null)
+  const busy = status !== 'idle'
+
+  // Grow with content up to a cap.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 280) + 'px'
+  }, [text])
+
+  // Dictation: click to start, click again (or wait MAX_RECORD_SECONDS) to transcribe into the box.
+  const [mic, setMic] = useState('idle') // idle | recording | transcribing
+  const [level, setLevel] = useState(0)
+  const recRef = useRef(null)
+  async function toggleMic() {
+    if (mic === 'transcribing') return
+    if (mic === 'recording') return finishRecording()
+    try {
+      recRef.current = await startRecording({ onLevel: setLevel, onAutoStop: finishRecording })
+      setMic('recording')
+    } catch (e) {
+      onError?.('Could not use the microphone: ' + (e.message || e) + ' (check Windows Settings → Privacy → Microphone).')
+    }
+  }
+  async function finishRecording() {
+    const rec = recRef.current
+    if (!rec) return
+    recRef.current = null
+    setMic('transcribing')
+    setLevel(0)
+    try {
+      const said = await rec.stop()
+      if (said) setText((t) => (t.trim() ? `${t.trimEnd()} ${said}` : said))
+      ref.current?.focus()
+    } catch (e) {
+      onError?.(String(e.message || e))
+    } finally {
+      setMic('idle')
+    }
+  }
+  useEffect(() => {
+    return () => recRef.current?.cancel()
+  }, [])
+
+  function submit() {
+    const t = text.trim()
+    if (!t || busy) return
+    if (onSend(t) !== false) setText('')
+  }
+
+  const project = projects.find((p) => p.id === projectId)
+
+  return (
+    <div className="composer-wrap">
+      <div className="composer">
+        <textarea
+          ref={ref}
+          autoFocus={autoFocus}
+          rows={2}
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              submit()
+            }
+          }}
+        />
+        <div className="composer-row">
+          <div className="composer-left">
+            {mediaKind && (
+              <>
+                <label className="chip-select" title="Shape">
+                  <select value={mediaOpts?.aspect || 'square'} onChange={(e) => onMediaOpts({ aspect: e.target.value })}>
+                    <option value="square">Square</option>
+                    <option value="wide">Wide</option>
+                    <option value="tall">Tall</option>
+                  </select>
+                </label>
+                {mediaKind === 'video' && (
+                  <label className="chip-select" title="Length">
+                    <select value={mediaOpts?.seconds || 3} onChange={(e) => onMediaOpts({ seconds: Number(e.target.value) })}>
+                      <option value={2}>2 s</option>
+                      <option value={3}>3 s</option>
+                      <option value={5}>5 s</option>
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+            {onProject ? (
+              <label className="chip-select" title="Save this chat into a project">
+                <FolderIcon width={15} height={15} />
+                <select value={projectId || ''} onChange={(e) => onProject(e.target.value || null)}>
+                  <option value="">No project</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              project && (
+                <span className="chip">
+                  <FolderIcon width={15} height={15} /> {project.name}
+                </span>
+              )
+            )}
+          </div>
+          <div className="composer-right">
+            <ModelMenu
+              model={model}
+              features={features}
+              installed={installed}
+              loading={!modelsLoaded}
+              busy={busy}
+              onModel={onModel}
+              onGetModel={onGetModel}
+            />
+            {sttReady && (
+              <button
+                className={`mic ${mic}`}
+                title={
+                  mic === 'recording'
+                    ? `Stop and transcribe (max ${MAX_RECORD_SECONDS} s)`
+                    : mic === 'transcribing'
+                      ? 'Transcribing…'
+                      : 'Speak instead of typing'
+                }
+                onClick={toggleMic}
+                disabled={mic === 'transcribing'}
+                style={mic === 'recording' ? { boxShadow: `0 0 0 ${2 + Math.round(level * 6)}px rgba(229, 96, 106, 0.35)` } : undefined}
+              >
+                {mic === 'transcribing' ? <span className="spinner" /> : <MicIcon />}
+              </button>
+            )}
+            {status === 'generating' ? (
+              <button className="send" title="Stop" onClick={onStop}>
+                <StopIcon />
+              </button>
+            ) : (
+              <button className="send" title="Send (Enter)" onClick={submit} disabled={busy || !text.trim()}>
+                <ArrowUpIcon />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const STATE_TEXT = {
+  'not-installed': 'Model not installed',
+  incomplete: 'Download incomplete',
+  unsupported: 'Not supported on this PC',
+  'coming-soon': 'Coming in a later version',
+}
+
+// Model picker: every feature with its state. Installed ones can be picked; missing ones link to Settings.
+function ModelMenu({ model, features, installed, loading, busy, onModel, onGetModel }) {
+  const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState({ up: true, max: 400 })
+  const ref = useRef(null)
+
+  // Open toward the side with more room (the composer sits mid-screen on Home, at the bottom in chats).
+  function toggle() {
+    if (!open && ref.current) {
+      const r = ref.current.getBoundingClientRect()
+      const above = r.top - 16
+      const below = window.innerHeight - r.bottom - 16
+      const up = above >= 420 || above >= below
+      setPlace({ up, max: Math.max(200, up ? above : below) })
+    }
+    setOpen((o) => !o)
+  }
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onDown = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false)
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const lower = (s) => String(s || '').toLowerCase()
+  const current = features.find((s) => s.installedEntry && lower(s.installedEntry.model) === lower(model))
+  // Installed models that no feature is using (e.g. ones pulled by hand, or a feature's previous model).
+  const others = installed.filter((m) => !features.some((s) => lower(s.installedEntry?.model) === lower(m.name)))
+  const label = loading
+    ? 'Starting…'
+    : current
+    ? `${current.feature.label} · ${current.feature.runtime === 'comfyui' ? current.installedEntry.name : shortName(model)}`
+    : model && installed.some((m) => lower(m.name) === lower(model))
+      ? shortName(model)
+      : 'No model installed'
+
+  const pick = (name) => {
+    setOpen(false)
+    onModel(name)
+  }
+  const getIt = (id) => {
+    setOpen(false)
+    onGetModel(id)
+  }
+
+  return (
+    <div className="model-menu" ref={ref}>
+      <button className="model-select" disabled={busy} onClick={toggle} title="Choose a model">
+        {label}
+        <svg className="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <div className={`model-pop ${place.up ? 'up' : 'down'}`} style={{ maxHeight: place.max }} role="menu">
+          <div className="model-pop-head">Features</div>
+          {features
+            .filter((s) => s.feature.runtime !== 'voice')
+            .map((s) => {
+            const f = s.feature
+            const active = current?.feature.id === f.id
+            if (s.state === 'installed') {
+              return (
+                <button key={f.id} className={`model-row ${active ? 'active' : ''}`} onClick={() => pick(s.installedEntry.model)}>
+                  <span className="model-row-label">{f.label}</span>
+                  <span className="model-row-sub">{s.installedEntry.name}</span>
+                  {active && <span className="model-row-check">✓</span>}
+                </button>
+              )
+            }
+            const pct = s.download?.total ? Math.round((s.download.completed / s.download.total) * 100) : 0
+            return (
+              <div key={f.id} className={`model-row off state-${s.state}`} title={s.reason || ''}>
+                <span className="model-row-label">{f.label}</span>
+                <span className="model-row-sub">
+                  {s.state === 'downloading' ? `Downloading… ${pct}%` : STATE_TEXT[s.state]}
+                  {s.reason && <span className="model-row-reason">{s.reason}</span>}
+                </span>
+                {(s.state === 'not-installed' || s.state === 'incomplete') && (
+                  <button className="get-it" onClick={() => getIt(f.id)}>
+                    {s.state === 'incomplete' ? 'Resume' : 'Get it'}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+          {others.length > 0 && (
+            <>
+              <div className="model-pop-head">Other installed models</div>
+              {others.map((m) => (
+                <button
+                  key={m.name}
+                  className={`model-row ${lower(m.name) === lower(model) ? 'active' : ''}`}
+                  onClick={() => pick(m.name)}
+                >
+                  <span className="model-row-label">{shortName(m.name)}</span>
+                  <span className="model-row-sub">{(m.size / 1e9).toFixed(1)} GB</span>
+                  {lower(m.name) === lower(model) && <span className="model-row-check">✓</span>}
+                </button>
+              ))}
+            </>
+          )}
+          <button className="model-pop-foot" onClick={() => getIt(null)}>
+            Manage models…
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

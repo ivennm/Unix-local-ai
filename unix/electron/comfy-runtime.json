@@ -1,0 +1,7 @@
+{
+  "_readme": "The ComfyUI portable build Unix downloads the first time an image/video model is downloaded. NVIDIA build only (the image/video models require an NVIDIA GPU). sha256 and size from the GitHub release (api.github.com/repos/Comfy-Org/ComfyUI/releases/tags/<version>).",
+  "version": "0.47.0",
+  "url": "https://github.com/Comfy-Org/ComfyUI/releases/download/v0.47.0/ComfyUI_windows_portable_nvidia.7z",
+  "sha256": "8ab3f3f22161689436befe60fcc127a306577ab4eec3b524d0ef6ecd1aed8153",
+  "sizeBytes": 2107960067
+}

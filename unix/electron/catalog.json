@@ -1,0 +1,480 @@
+{
+  "_readme": "Features the user can pick, and the models behind them. Within a feature, models are listed best first; the app picks the first one this PC meets (minVramGb, minRamGb, gpuVendors). minVramGb/minRamGb are compared against VRAM/RAM rounded to whole GB. verified=true means measured on a real PC (see local-ai-model-plan.md and desktop-release-plan.md). sizeGb = download size in GB (10^9 bytes). gpuVendors limits a GPU pick to those vendors; other GPUs fall through to the CPU picks until tested. license/licenseUrl: from the model card on Hugging Face (checked Dec 2, 2026). Image/video models (runtime \"comfyui\") list their files (folder under <models>/comfyui, URL, size, sha256) and the ComfyUI workflow they use (electron/workflows). minNvidiaDriver: ComfyUI 0.47 ships PyTorch for CUDA 13, which needs NVIDIA driver 580 or newer. Voice models (runtime \"voice\") are sherpa-onnx archives unpacked under <models>/voice/<folder> (store field).",
+  "features": [
+    {
+      "id": "coding",
+      "label": "Coding",
+      "description": "Writes, explains and fixes code. Best for programming questions.",
+      "runtime": "ollama",
+      "available": true,
+      "system": "You are an expert software engineer. Give correct, concise answers. Use fenced code blocks with language tags."
+    },
+    {
+      "id": "chat",
+      "label": "General chat",
+      "description": "Everyday questions, writing help, and \"what's in this image?\".",
+      "runtime": "ollama",
+      "available": true,
+      "system": "You are a helpful, friendly assistant."
+    },
+    {
+      "id": "max",
+      "label": "Max quality",
+      "description": "Slower, but the strongest model this PC can run. For hard problems.",
+      "runtime": "ollama",
+      "available": true,
+      "system": "You are a careful expert assistant. Think problems through and give thorough, correct answers. Use fenced code blocks with language tags."
+    },
+    {
+      "id": "image",
+      "label": "Image generation",
+      "description": "Creates pictures from a text description.",
+      "runtime": "comfyui",
+      "available": true
+    },
+    {
+      "id": "video",
+      "label": "Video / GIF",
+      "description": "Makes short clips (2–5 s) from a text description. Can save them as GIFs.",
+      "runtime": "comfyui",
+      "available": true
+    },
+    {
+      "id": "stt",
+      "label": "Speech to text",
+      "description": "Type by talking: a microphone button in the message box turns your voice into text. Runs on the CPU.",
+      "runtime": "voice",
+      "available": true
+    },
+    {
+      "id": "tts",
+      "label": "Text to speech",
+      "description": "Reads replies out loud (a speaker button on each reply, or automatically). Runs on the CPU.",
+      "runtime": "voice",
+      "available": true
+    }
+  ],
+  "models": [
+    {
+      "id": "coding-qwen36-35b-iq3",
+      "feature": "coding",
+      "name": "Qwen 3.6 35B-A3B (IQ3_XXS)",
+      "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
+      "sizeGb": 14.1,
+      "num_ctx": 32768,
+      "minVramGb": 16,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": true,
+      "note": "100% on GPU at 32K context, ~77 tok/s on an RTX 4070 Ti Super.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B/blob/main/LICENSE"
+    },
+    {
+      "id": "coding-qwen36-35b-iq3-12gb",
+      "feature": "coding",
+      "name": "Qwen 3.6 35B-A3B (IQ3_XXS, part on CPU)",
+      "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
+      "sizeGb": 14.1,
+      "num_ctx": 16384,
+      "minVramGb": 12,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": false,
+      "note": "About a quarter runs on the CPU. MoE models handle that well.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B/blob/main/LICENSE"
+    },
+    {
+      "id": "coding-qwen36-35b-iq3-8gb",
+      "feature": "coding",
+      "name": "Qwen 3.6 35B-A3B (IQ3_XXS, half on CPU)",
+      "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
+      "sizeGb": 14.1,
+      "num_ctx": 16384,
+      "minVramGb": 8,
+      "minRamGb": 24,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": false,
+      "note": "About half runs on the CPU, so it needs plenty of system RAM. To be measured on an RTX 3060 Ti.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B/blob/main/LICENSE"
+    },
+    {
+      "id": "coding-gemma4-12b-qat-8gb",
+      "feature": "coding",
+      "name": "Gemma 4 12B (QAT)",
+      "model": "gemma4:12b-it-qat",
+      "sizeGb": 7.2,
+      "num_ctx": 8192,
+      "minVramGb": 8,
+      "minRamGb": 8,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": false,
+      "note": "For 8 GB cards with less system RAM. To be measured on an RTX 3060 Ti.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "coding-gemma4-e4b-cpu",
+      "feature": "coding",
+      "name": "Gemma 4 E4B (QAT)",
+      "model": "gemma4:e4b-it-qat",
+      "sizeGb": 6.2,
+      "num_ctx": 8192,
+      "minVramGb": 0,
+      "minRamGb": 12,
+      "offload": true,
+      "verified": false,
+      "note": "Small model for PCs without a usable graphics card. Runs on the CPU.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "coding-gemma4-e2b-cpu",
+      "feature": "coding",
+      "name": "Gemma 4 E2B (QAT)",
+      "model": "gemma4:e2b-it-qat",
+      "sizeGb": 4.3,
+      "num_ctx": 8192,
+      "minVramGb": 0,
+      "minRamGb": 0,
+      "offload": true,
+      "verified": false,
+      "note": "Smallest option, for PCs with little memory.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "chat-gemma4-26b-qat",
+      "feature": "chat",
+      "name": "Gemma 4 26B A4B (QAT)",
+      "model": "gemma4:26b-a4b-it-qat",
+      "sizeGb": 15.6,
+      "num_ctx": 16384,
+      "minVramGb": 16,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": true,
+      "note": "~82% on GPU at 16K context, ~58–73 tok/s on an RTX 4070 Ti Super.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "chat-gemma4-12b-qat-12gb",
+      "feature": "chat",
+      "name": "Gemma 4 12B (QAT)",
+      "model": "gemma4:12b-it-qat",
+      "sizeGb": 7.2,
+      "num_ctx": 16384,
+      "minVramGb": 12,
+      "minRamGb": 8,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": false,
+      "note": "Should fit fully on a 12 GB card.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "chat-gemma4-12b-qat-8gb",
+      "feature": "chat",
+      "name": "Gemma 4 12B (QAT)",
+      "model": "gemma4:12b-it-qat",
+      "sizeGb": 7.2,
+      "num_ctx": 8192,
+      "minVramGb": 8,
+      "minRamGb": 8,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": false,
+      "note": "Tight on 8 GB; a little may run on the CPU. To be measured on an RTX 3060 Ti.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "chat-gemma4-e4b-cpu",
+      "feature": "chat",
+      "name": "Gemma 4 E4B (QAT)",
+      "model": "gemma4:e4b-it-qat",
+      "sizeGb": 6.2,
+      "num_ctx": 8192,
+      "minVramGb": 0,
+      "minRamGb": 12,
+      "offload": true,
+      "verified": false,
+      "note": "Small model for PCs without a usable graphics card. Runs on the CPU.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "chat-gemma4-e2b-cpu",
+      "feature": "chat",
+      "name": "Gemma 4 E2B (QAT)",
+      "model": "gemma4:e2b-it-qat",
+      "sizeGb": 4.3,
+      "num_ctx": 8192,
+      "minVramGb": 0,
+      "minRamGb": 0,
+      "offload": true,
+      "verified": false,
+      "note": "Smallest option, for PCs with little memory.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
+    },
+    {
+      "id": "max-qwen38-27b-iq4",
+      "feature": "max",
+      "name": "Qwen 3.8 27B (IQ4_XS)",
+      "model": "hf.co/unsloth/Qwen3.8-27B-GGUF:UD-IQ4_XS",
+      "sizeGb": 15.3,
+      "num_ctx": 16384,
+      "minVramGb": 16,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": true,
+      "note": "~88% on GPU at 16K, ~12 tok/s on an RTX 4070 Ti Super. Dense model: needs a 16 GB card.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3.8-27B"
+    },
+    {
+      "id": "image-zimage-turbo-bf16",
+      "feature": "image",
+      "name": "Z-Image Turbo (BF16)",
+      "model": "z-image-turbo-bf16",
+      "sizeGb": 20.7,
+      "minVramGb": 16,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": true,
+      "note": "8 steps. ~15 s per 1280×720 image on an RTX 4070 Ti Super (first image after launch ~100 s while the engine starts).",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+      "comfy": {
+        "workflow": "z-image-turbo",
+        "unet": "z_image_turbo_bf16.safetensors",
+        "clip": "qwen_3_4b.safetensors",
+        "vae": "ae.safetensors"
+      },
+      "files": [
+        {
+          "dir": "diffusion_models",
+          "name": "z_image_turbo_bf16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/diffusion_models/z_image_turbo_bf16.safetensors",
+          "size": 12309866400,
+          "sha256": "2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6"
+        },
+        {
+          "dir": "text_encoders",
+          "name": "qwen_3_4b.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/text_encoders/qwen_3_4b.safetensors",
+          "size": 8044982048,
+          "sha256": "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a"
+        },
+        {
+          "dir": "vae",
+          "name": "ae.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors",
+          "size": 335304388,
+          "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+        }
+      ],
+      "minNvidiaDriver": 580,
+      "store": "comfyui"
+    },
+    {
+      "id": "image-zimage-turbo-int8",
+      "feature": "image",
+      "name": "Z-Image Turbo (INT8)",
+      "model": "z-image-turbo-int8",
+      "sizeGb": 12.2,
+      "minVramGb": 8,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": false,
+      "note": "Smaller weights for 8–12 GB cards. To be measured on an RTX 3060 Ti.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+      "comfy": {
+        "workflow": "z-image-turbo",
+        "unet": "z_image_turbo_int8_convrot.safetensors",
+        "clip": "qwen_3_4b_fp8_mixed.safetensors",
+        "vae": "ae.safetensors"
+      },
+      "files": [
+        {
+          "dir": "diffusion_models",
+          "name": "z_image_turbo_int8_convrot.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
+          "size": 6201001296,
+          "sha256": "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635"
+        },
+        {
+          "dir": "text_encoders",
+          "name": "qwen_3_4b_fp8_mixed.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
+          "size": 5631994051,
+          "sha256": "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15"
+        },
+        {
+          "dir": "vae",
+          "name": "ae.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors",
+          "size": 335304388,
+          "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+        }
+      ],
+      "minNvidiaDriver": 580,
+      "store": "comfyui"
+    },
+    {
+      "id": "video-wan22-ti2v-5b",
+      "feature": "video",
+      "name": "Wan 2.2 TI2V 5B",
+      "model": "wan2.2-ti2v-5b",
+      "sizeGb": 18.1,
+      "minVramGb": 12,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": true,
+      "note": "1280×704 at 24 fps. A 2-second clip took ~130 s on an RTX 4070 Ti Super; 5 s takes proportionally longer.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "comfy": {
+        "workflow": "wan22-ti2v-5b",
+        "unet": "wan2.2_ti2v_5B_fp16.safetensors",
+        "clip": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+        "vae": "wan2.2_vae.safetensors"
+      },
+      "files": [
+        {
+          "dir": "diffusion_models",
+          "name": "wan2.2_ti2v_5B_fp16.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+          "size": 9999658848,
+          "sha256": "456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e"
+        },
+        {
+          "dir": "text_encoders",
+          "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "size": 6735906897,
+          "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+        },
+        {
+          "dir": "vae",
+          "name": "wan2.2_vae.safetensors",
+          "url": "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan2.2_vae.safetensors",
+          "size": 1409400960,
+          "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
+        }
+      ],
+      "minNvidiaDriver": 580,
+      "store": "comfyui"
+    },
+    {
+      "id": "stt-parakeet-v2",
+      "feature": "stt",
+      "name": "Parakeet TDT 0.6B v2 (English)",
+      "model": "parakeet-tdt-0.6b-v2",
+      "sizeGb": 0.5,
+      "minVramGb": 0,
+      "minRamGb": 8,
+      "verified": false,
+      "store": "voice",
+      "note": "Most accurate for English (6.5% word error rate in sherpa-onnx tests vs 11.2% for v3).",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
+      "archive": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+        "size": 482440461,
+        "sha256": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+        "folder": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+        "check": [
+          "encoder.int8.onnx",
+          "decoder.int8.onnx",
+          "joiner.int8.onnx",
+          "tokens.txt"
+        ]
+      }
+    },
+    {
+      "id": "stt-parakeet-v3",
+      "feature": "stt",
+      "name": "Parakeet TDT 0.6B v3 (25 languages)",
+      "model": "parakeet-tdt-0.6b-v3",
+      "sizeGb": 0.5,
+      "minVramGb": 0,
+      "minRamGb": 8,
+      "verified": false,
+      "store": "voice",
+      "note": "English and 24 European languages. Less accurate than v2 for English.",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+      "archive": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        "size": 487211443,
+        "sha256": "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+        "folder": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+        "check": [
+          "encoder.int8.onnx",
+          "decoder.int8.onnx",
+          "joiner.int8.onnx",
+          "tokens.txt"
+        ]
+      }
+    },
+    {
+      "id": "tts-kokoro-v1",
+      "feature": "tts",
+      "name": "Kokoro 82M v1.0",
+      "model": "kokoro-82m-v1.0",
+      "sizeGb": 0.1,
+      "minVramGb": 0,
+      "minRamGb": 4,
+      "verified": false,
+      "store": "voice",
+      "note": "Natural English voices (US and UK). Pick the voice in Settings → Voice.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/hexgrad/Kokoro-82M",
+      "archive": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+        "size": 132353410,
+        "sha256": "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653",
+        "folder": "kokoro-int8-multi-lang-v1_0",
+        "check": [
+          "model.int8.onnx",
+          "voices.bin",
+          "tokens.txt",
+          "espeak-ng-data"
+        ]
+      }
+    }
+  ]
+}

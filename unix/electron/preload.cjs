@@ -1,0 +1,87 @@
+// Narrow bridge between the page and the Electron main process.
+const { contextBridge, ipcRenderer } = require('electron')
+
+// main.cjs passes the private Ollama URL as a command-line switch.
+const urlArg = process.argv.find((a) => a.startsWith('--unix-ollama-url='))
+
+contextBridge.exposeInMainWorld('unixAPI', {
+  ollamaUrl: urlArg ? urlArg.slice('--unix-ollama-url='.length) : 'http://127.0.0.1:11435',
+  // Setup (first run)
+  getAbout: () => ipcRenderer.invoke('app:about'),
+  // Voice (sherpa-onnx)
+  transcribe: (wav) => ipcRenderer.invoke('voice:transcribe', wav),
+  speak: (text, opts) => ipcRenderer.invoke('voice:speak', text, opts),
+  stopVoice: () => ipcRenderer.invoke('voice:stop'),
+  // Image & video (ComfyUI)
+  comfyInstalled: () => ipcRenderer.invoke('comfy:installed'),
+  comfyStatus: () => ipcRenderer.invoke('comfy:status'),
+  openComfyLog: () => ipcRenderer.invoke('comfy:openLog'),
+  onComfyStatus: (cb) => {
+    const handler = (_e, s) => cb(s)
+    ipcRenderer.on('comfy:status', handler)
+    return () => ipcRenderer.removeListener('comfy:status', handler)
+  },
+  generateMedia: (req) => ipcRenderer.invoke('media:generate', req),
+  stopMedia: () => ipcRenderer.invoke('media:stop'),
+  freeMedia: () => ipcRenderer.invoke('media:free'),
+  mediaToGif: (p) => ipcRenderer.invoke('media:toGif', p),
+  showMedia: (p) => ipcRenderer.invoke('media:show', p),
+  openMedia: (p) => ipcRenderer.invoke('media:open', p),
+  onMediaProgress: (cb) => {
+    const handler = (_e, p) => cb(p)
+    ipcRenderer.on('media:progress', handler)
+    return () => ipcRenderer.removeListener('media:progress', handler)
+  },
+  getSetupInfo: () => ipcRenderer.invoke('setup:info'),
+  modelsOnDisk: (dir) => ipcRenderer.invoke('models:onDisk', dir),
+  updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
+  runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
+  ensureRuntime: () => ipcRenderer.invoke('runtime:ensure'),
+  onRuntimeProgress: (cb) => {
+    const handler = (_e, p) => cb(p)
+    ipcRenderer.on('runtime:progress', handler)
+    return () => ipcRenderer.removeListener('runtime:progress', handler)
+  },
+  startEngine: () => ipcRenderer.invoke('engine:start'),
+  // Model downloads
+  pullModels: (models) => ipcRenderer.invoke('pull:start', models),
+  cancelPull: (model) => ipcRenderer.invoke('pull:cancel', model),
+  pullStatus: () => ipcRenderer.invoke('pull:status'),
+  forgetPull: (model) => ipcRenderer.invoke('pull:forget', model),
+  // Settings → Models
+  modelsInfo: () => ipcRenderer.invoke('models:info'),
+  deleteModel: (model) => ipcRenderer.invoke('models:delete', model),
+  moveModels: (dir, copy) => ipcRenderer.invoke('models:move', dir, !!copy),
+  deleteModelsFolder: (dir) => ipcRenderer.invoke('models:deleteFolder', dir),
+  onMoveProgress: (cb) => {
+    const handler = (_e, p) => cb(p)
+    ipcRenderer.on('move:progress', handler)
+    return () => ipcRenderer.removeListener('move:progress', handler)
+  },
+  onPullProgress: (cb) => {
+    const handler = (_e, jobs) => cb(jobs)
+    ipcRenderer.on('pull:progress', handler)
+    return () => ipcRenderer.removeListener('pull:progress', handler)
+  },
+  scanHardware: (force) => ipcRenderer.invoke('hardware:scan', !!force),
+  freeDiskGb: (dir) => ipcRenderer.invoke('disk:free', dir),
+  getEngineStatus: () => ipcRenderer.invoke('engine:status'),
+  restartEngine: () => ipcRenderer.invoke('engine:restart'),
+  openEngineLog: () => ipcRenderer.invoke('engine:openLog'),
+  // Returns an unsubscribe function.
+  onEngineStatus: (cb) => {
+    const handler = (_e, status) => cb(status)
+    ipcRenderer.on('engine:status', handler)
+    return () => ipcRenderer.removeListener('engine:status', handler)
+  },
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  pickFolder: (title) => ipcRenderer.invoke('dialog:pickFolder', title),
+  setChatsDir: (dir) => ipcRenderer.invoke('settings:setChatsDir', dir),
+  setImagesDir: (dir) => ipcRenderer.invoke('settings:setImagesDir', dir),
+  openFolder: (dir) => ipcRenderer.invoke('folder:open', dir),
+  listChats: () => ipcRenderer.invoke('chats:list'),
+  saveChat: (chat) => ipcRenderer.invoke('chats:save', chat),
+  deleteChat: (id) => ipcRenderer.invoke('chats:delete', id),
+  listProjects: () => ipcRenderer.invoke('projects:list'),
+  saveProjects: (projects) => ipcRenderer.invoke('projects:save', projects),
+})
