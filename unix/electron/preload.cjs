@@ -91,6 +91,14 @@ contextBridge.exposeInMainWorld('unixAPI', {
     return () => ipcRenderer.removeListener('engine:status', handler)
   },
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  // Mobile mode gateway (electron/gateway.cjs)
+  mobileStatus: () => ipcRenderer.invoke('mobile:status'),
+  retryMobile: () => ipcRenderer.invoke('mobile:retry'),
+  onMobileStatus: (cb) => {
+    const handler = (_e, s) => cb(s)
+    ipcRenderer.on('mobile:status', handler)
+    return () => ipcRenderer.removeListener('mobile:status', handler)
+  },
   pickFolder: (title) => ipcRenderer.invoke('dialog:pickFolder', title),
   setChatsDir: (dir) => ipcRenderer.invoke('settings:setChatsDir', dir),
   setImagesDir: (dir) => ipcRenderer.invoke('settings:setImagesDir', dir),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpIcon, StopIcon, FolderIcon, MicIcon } from './Icons.jsx'
 import { startRecording, MAX_RECORD_SECONDS } from './speech.js'
+import { isRemote } from './storage.js'
 
 export function shortName(name) {
   return name.replace(/^hf\.co\/[^/]+\//, '').replace(/-GGUF/i, '')
@@ -202,8 +203,11 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
   // Open toward the side with more room (the composer sits mid-screen on Home, at the bottom in chats).
   function toggle() {
     if (!open && ref.current) {
-      const r = ref.current.getBoundingClientRect()
-      const above = r.top - 16
+      // Phone width: the menu hangs off the whole message box (styles.css), and stays clear of the menu button.
+      const phone = getComputedStyle(ref.current).position === 'static'
+      const anchor = (phone && ref.current.closest('.composer')) || ref.current
+      const r = anchor.getBoundingClientRect()
+      const above = r.top - (phone ? 60 : 16)
       const below = window.innerHeight - r.bottom - 16
       const up = above >= 420 || above >= below
       setPlace({ up, max: Math.max(200, up ? above : below) })
@@ -283,7 +287,11 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
                   {s.state === 'downloading' ? `Downloading… ${pct}%` : STATE_TEXT[s.state]}
                   {s.reason && <span className="model-row-reason">{s.reason}</span>}
                 </span>
-                {(s.state === 'not-installed' || s.state === 'incomplete') && (
+                {/* Downloads happen on the PC, so the phone only says where. */}
+                {isRemote && (s.state === 'not-installed' || s.state === 'incomplete') && (
+                  <span className="dim small">Get it on the PC</span>
+                )}
+                {!isRemote && (s.state === 'not-installed' || s.state === 'incomplete') && (
                   <button className="get-it" onClick={() => getIt(f.id)}>
                     {s.state === 'incomplete' ? 'Resume' : 'Get it'}
                   </button>
@@ -307,9 +315,11 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
               ))}
             </>
           )}
-          <button className="model-pop-foot" onClick={() => getIt(null)}>
-            Manage models…
-          </button>
+          {!isRemote && (
+            <button className="model-pop-foot" onClick={() => getIt(null)}>
+              Manage models…
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@
 // optional keywords.json in its folder. Names of random characters (6a32b16….gif) have no keywords: "generic".
 import { useEffect, useState } from 'react'
 import { savedTheme } from './themes.js'
+import { remote } from './remote.js'
 
 const api = typeof window !== 'undefined' ? window.unixAPI : undefined
 
@@ -119,9 +120,16 @@ export function prepareGifs(list) {
 
 // The current theme's GIFs; reloaded when the theme changes and when the window regains focus
 // (so GIFs the user just dropped into the folder show up).
+// On a phone or Mac in Mobile mode, the PC lists its GIF folders through the gateway (src/remote.js).
 // In the plain-browser dev preview (no Electron), the Vite dev server lists build/theme-gifs instead.
 const devListGifs = (theme) => fetch(`/__theme-gifs/list?id=${encodeURIComponent(theme)}`).then((r) => (r.ok ? r.json() : null))
-const listGifs = api?.listThemeGifs ? (theme) => api.listThemeGifs(theme) : import.meta.env.DEV ? devListGifs : null
+const listGifs = api?.listThemeGifs
+  ? (theme) => api.listThemeGifs(theme)
+  : remote
+    ? remote.listThemeGifs
+    : import.meta.env.DEV
+      ? devListGifs
+      : null
 
 export function useThemeGifs(theme, refresh = 0) {
   const [gifs, setGifs] = useState({ inchat: [], outchat: [] })

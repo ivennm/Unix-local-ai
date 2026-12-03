@@ -1,0 +1,75 @@
+// The phone or Mac copy (Mobile mode): images, video and voice run on the PC through the gateway
+// (electron/gateway.cjs). Same shape as the matching parts of window.unixAPI (electron/preload.cjs),
+// so ollama.js can use either. null everywhere else.
+
+// Bytes (recorded audio in, spoken audio out) travel inside JSON as { $bytes: base64 }.
+function encode(v) {
+  if (v instanceof Uint8Array) {
+    let bin = ''
+    for (let i = 0; i < v.length; i += 0x8000) bin += String.fromCharCode.apply(null, v.subarray(i, i + 0x8000))
+    return { $bytes: btoa(bin) }
+  }
+  if (Array.isArray(v)) return v.map(encode)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, encode(x)]))
+  return v
+}
+function decode(v) {
+  if (v && typeof v === 'object' && typeof v.$bytes === 'string') return Uint8Array.from(atob(v.$bytes), (c) => c.charCodeAt(0))
+  if (Array.isArray(v)) return v.map(decode)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decode(x)]))
+  return v
+}
+
+async function call(name, ...args) {
+  let r
+  try {
+    r = await fetch(`/__unix/call/${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ args: encode(args) }),
+    })
+  } catch {
+    return { ok: false, error: 'Can’t reach the PC.' }
+  }
+  const body = String(r.headers.get('content-type')).includes('json') ? await r.json().catch(() => null) : null
+  if (!body) return { ok: false, error: 'Unix on the PC needs a restart for this. Close it and open it again.' }
+  if (!r.ok) return { ok: false, error: body.error || `The PC answered ${r.status}` }
+  return decode(body.result)
+}
+
+// One event stream for all live updates; EventSource reconnects by itself if the connection drops.
+const handlers = new Map() // channel → Set(cb)
+let stream = null
+function on(channel, cb) {
+  if (!handlers.has(channel)) handlers.set(channel, new Set())
+  handlers.get(channel).add(cb)
+  if (!stream) {
+    stream = new EventSource('/__unix/events')
+    stream.onmessage = (e) => {
+      try {
+        const { channel: ch, data } = JSON.parse(e.data)
+        handlers.get(ch)?.forEach((h) => h(decode(data)))
+      } catch {}
+    }
+  }
+  return () => handlers.get(channel)?.delete(cb)
+}
+
+export const remote =
+  typeof window !== 'undefined' && window.unixRemote
+    ? {
+        scanHardware: (force) => call('hardware:scan', !!force).then((r) => (r?.ok === false ? null : r)),
+        comfyInstalled: () => call('comfy:installed').then((r) => (Array.isArray(r) ? r : [])),
+        comfyStatus: () => call('comfy:status'),
+        onComfyStatus: (cb) => on('comfy:status', cb),
+        generateMedia: (req) => call('media:generate', req),
+        stopMedia: () => call('media:stop'),
+        freeMedia: () => call('media:free'),
+        mediaToGif: (p) => call('media:toGif', p),
+        onMediaProgress: (cb) => on('media:progress', cb),
+        listThemeGifs: (id) => call('themeGifs:list', id).then((r) => (r?.ok === false ? null : r)),
+        transcribe: (wav) => call('voice:transcribe', wav),
+        speak: (text, opts) => call('voice:speak', text, opts),
+        stopVoice: () => call('voice:stop'),
+      }
+    : null

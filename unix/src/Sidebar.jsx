@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { BrandMark } from './ThemeArt.jsx'
 import { MobileModeSwitch } from './MobileMode.jsx'
+import { isRemote } from './storage.js'
 import { PlusIcon, SearchIcon, FolderIcon, GearIcon, SidebarIcon, ChevronIcon, TrashIcon, PencilIcon } from './Icons.jsx'
 
 export default function Sidebar({
   collapsed,
+  drawer, // phone width: 'open' | 'closed' (slides over the page); null on wider screens
   onToggle,
   chats,
   projects,
@@ -38,7 +40,7 @@ export default function Sidebar({
           <FolderIcon />
         </button>
         <div className="spacer" />
-        <MobileModeSwitch variant="icon" tip="right" on={mobileMode} onChange={onMobileMode} />
+        {!isRemote && <MobileModeSwitch variant="icon" tip="right" on={mobileMode} onChange={onMobileMode} />}
         <button className="icon-btn" title="Settings" onClick={() => onNav({ name: 'settings' })}>
           <GearIcon />
         </button>
@@ -47,7 +49,7 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${drawer ? `drawer ${drawer}` : ''}`} aria-hidden={drawer === 'closed' || undefined}>
       <div className="side-top">
         <button className="icon-btn" title="Close sidebar" onClick={onToggle}>
           <SidebarIcon />
@@ -59,7 +61,7 @@ export default function Sidebar({
       </div>
 
       <nav className="side-nav">
-        <button className={`nav-item ${view.name === 'home' ? 'active' : ''}`} onClick={onNewChat}>
+        <button className={`nav-item ${view.name === 'home' && !mobileMode ? 'active' : ''}`} onClick={onNewChat}>
           <PlusIcon /> New chat
         </button>
         <button className="nav-item" onClick={onSearch}>
@@ -133,7 +135,7 @@ export default function Sidebar({
 
       {gif}
 
-      <MobileModeSwitch className="nav-item" on={mobileMode} onChange={onMobileMode} />
+      {!isRemote && <MobileModeSwitch className="nav-item" on={mobileMode} onChange={onMobileMode} />}
 
       <button
         className={`nav-item settings ${view.name === 'settings' ? 'active' : ''}`}

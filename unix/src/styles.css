@@ -555,3 +555,77 @@ video.media-item { cursor: default; }
 }
 .mobile-lock-pending { padding: 8px 12px; border: 1px dashed var(--border); border-radius: 8px; width: 100%; }
 .mobile-lock-card .primary { margin-top: 4px; }
+.mobile-gateway { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.mobile-gateway p { margin: 0; }
+/* The QR code stays dark-on-white in every theme so phone cameras read it. */
+.mobile-qr { background: #fff; padding: 8px; border-radius: 12px; border: 1px solid var(--border); }
+.mobile-url {
+  display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--hover); color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; cursor: pointer;
+  overflow-wrap: anywhere; text-align: left;
+}
+.mobile-gateway-error { padding: 12px; border: 1px solid var(--border); border-radius: 8px; text-align: left; }
+.mobile-gateway-actions { display: flex; gap: 8px; justify-content: center; }
+.mobile-gateway-actions a.ghost { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* ---------- Phone width (src/PhoneLayout.jsx) ---------- */
+.drawer-btn { display: none; }
+@media (max-width: 720px) {
+  /* Fixed to the visible part of the screen, so the keyboard never covers the message box (PhoneLayout.jsx). */
+  .shell {
+    position: fixed; left: 0; right: 0; top: var(--app-top, 0);
+    height: 100vh; height: var(--app-height, 100dvh);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .composer textarea { min-height: 26px; max-height: 33vh; }
+  /* The sidebar slides over the page instead of taking room beside it. */
+  .sidebar.drawer {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; width: min(300px, 84vw);
+    padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    transform: translateX(-100%); transition: transform 0.22s ease, visibility 0s 0.22s; visibility: hidden;
+  }
+  .sidebar.drawer.open { transform: none; visibility: visible; transition: transform 0.22s ease; box-shadow: var(--shadow-xl); }
+  .drawer-scrim { position: fixed; inset: 0; z-index: 39; background: var(--scrim); }
+  .drawer-btn { display: grid; position: absolute; top: 9px; left: 8px; z-index: 5; }
+  /* Messages float just below the top row, above the status pills, so they're never covered. Tap to dismiss. */
+  .main > .error, .main > .engine-banner {
+    position: absolute; top: 56px; left: 12px; right: 12px; margin: 0; z-index: 30; box-shadow: var(--shadow-sm);
+  }
+
+  .topbar { padding: 8px 12px 8px 50px; gap: 8px; }
+  .home-topbar { padding: 8px 12px; }
+  .home { padding: 16px 14px; gap: 20px; padding-bottom: 8vh; }
+  .greet { font-size: 30px; gap: 10px; text-align: center; }
+  .composer-wrap { padding: 0 10px calc(10px + env(safe-area-inset-bottom)); }
+  .home .composer-wrap { padding: 0; }
+  .composer { padding: 12px 12px 8px 14px; border-radius: 16px; }
+  /* If the chips and the model don't fit on one line, the model, mic and send move to a second line (where a
+     long model name ends in "…") instead of overlapping the chips. */
+  .composer-row { flex-wrap: wrap; row-gap: 8px; }
+  .composer-left { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+  .composer-right { flex: 0 1 auto; min-width: 0; margin-left: auto; }
+  .model-menu { min-width: 0; }
+  button.model-select { max-width: 100%; }
+  .chip-select { padding: 5px 8px; }
+  .chip-select select { max-width: 130px; text-overflow: ellipsis; }
+  /* The model menu spans the message box instead of hanging off the screen edge. */
+  .composer { position: relative; }
+  .model-menu { position: static; }
+  .model-pop { left: 0; right: 0; width: auto; }
+  .messages { padding: 16px 14px 10px; }
+  .msg.user { max-width: 92%; }
+  .page { padding: 58px 16px calc(24px + env(safe-area-inset-bottom)); }
+  .sidebar kbd { display: none; }
+}
+/* Touch screens have no hover, so chat actions stay visible. */
+@media (hover: none) { .recent-actions { display: flex; } }
+
+/* Pull to refresh */
+.ptr {
+  position: fixed; top: env(safe-area-inset-top); left: 50%; z-index: 60;
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+  color: var(--dim); font-size: 13px; pointer-events: none; white-space: nowrap;
+}
+.ptr svg { transition: transform 0.12s; }

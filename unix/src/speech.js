@@ -25,7 +25,14 @@ export async function startRecording({ onLevel = () => {}, onAutoStop = () => {}
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   })
-  const ctx = new AudioContext({ sampleRate: RATE })
+  // 16 kHz if the browser allows it; otherwise the device's rate, resampled before sending (iPhone Safari).
+  let ctx
+  try {
+    ctx = new AudioContext({ sampleRate: RATE })
+  } catch {
+    ctx = new AudioContext()
+  }
+  await ctx.resume().catch(() => {})
   const source = ctx.createMediaStreamSource(stream)
   // ScriptProcessor is old but simple and fine for short dictation.
   const proc = ctx.createScriptProcessor(4096, 1, 1)
@@ -54,7 +61,7 @@ export async function startRecording({ onLevel = () => {}, onAutoStop = () => {}
       close()
       const samples = join(chunks)
       if (samples.length < RATE * 0.3) return '' // under 0.3 s: nothing said
-      const r = await transcribe(toWav(normalize(samples), ctx.sampleRate))
+      const r = await transcribe(toWav(normalize(resample(samples, ctx.sampleRate, RATE)), RATE))
       if (!r.ok) throw new Error(r.error)
       return r.text
     },
@@ -68,6 +75,20 @@ function join(chunks) {
   for (const c of chunks) {
     out.set(c, o)
     o += c.length
+  }
+  return out
+}
+
+// Linear resampling to the rate Parakeet expects; plenty for speech.
+function resample(s, from, to) {
+  if (from === to) return s
+  const out = new Float32Array(Math.floor((s.length * to) / from))
+  const step = from / to
+  for (let i = 0; i < out.length; i++) {
+    const x = i * step
+    const j = Math.floor(x)
+    const f = x - j
+    out[i] = s[j] * (1 - f) + (s[j + 1] ?? s[j]) * f
   }
   return out
 }
@@ -133,6 +154,22 @@ let session = 0
 let audio = null
 let speaking = false
 
+// One audio player for every reply. iPhone Safari only lets a page play sound it started from a tap, and a
+// reply is ready seconds after the tap, so the first tap anywhere unlocks this player for later use.
+const player = typeof Audio !== 'undefined' ? new Audio() : null
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='
+if (player && typeof window !== 'undefined') {
+  const unlock = () => {
+    window.removeEventListener('touchend', unlock, true)
+    window.removeEventListener('click', unlock, true)
+    if (audio) return // already playing a reply
+    player.src = SILENT_WAV
+    player.play().catch(() => {})
+  }
+  window.addEventListener('touchend', unlock, true)
+  window.addEventListener('click', unlock, true)
+}
+
 // Which reply is being read ({ key, state: 'idle' | 'loading' | 'playing' | 'error', error }), for the buttons.
 let current = { key: null, state: 'idle', error: null }
 const listeners = new Set()
@@ -177,14 +214,19 @@ export async function speak(text, { key = null, sid = 3, speed = 1 } = {}) {
 function play(bytes) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
-    audio = new Audio(url)
+    audio = player || new Audio()
+    let done = false
     const end = () => {
+      if (done) return
+      done = true
+      audio.onended = audio.onerror = audio.onpause = null
       URL.revokeObjectURL(url)
       resolve()
     }
     audio.onended = end
     audio.onerror = end
     audio.onpause = () => audio?.ended || end()
+    audio.src = url
     audio.play().catch(end)
   })
 }

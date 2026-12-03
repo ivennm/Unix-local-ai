@@ -38,6 +38,7 @@ import {
   titleFrom,
   getSettings,
   isDesktop,
+  isRemote,
 } from './storage.js'
 import Setup from './Setup.jsx'
 import Sidebar from './Sidebar.jsx'
@@ -46,7 +47,8 @@ import ChatView from './ChatView.jsx'
 import SearchModal from './SearchModal.jsx'
 import { ProjectsPage, ProjectPage } from './Projects.jsx'
 import Settings from './Settings.jsx'
-import { FolderIcon } from './Icons.jsx'
+import { FolderIcon, SidebarIcon } from './Icons.jsx'
+import { useNarrow, useVisibleViewport, PullToRefresh } from './PhoneLayout.jsx'
 import { MobileModeLock } from './MobileMode.jsx'
 
 const DEFAULT_CTX = 8192
@@ -102,7 +104,8 @@ export default function App() {
   // Mobile mode (src/MobileMode.jsx). Desktop: saved in the app's settings.json so it's back on after a
   // restart (and the main process can serve phones). Browser preview: localStorage.
   const [browserMobile, setBrowserMobile] = useState(() => load('unix.mobileMode', false))
-  const mobileMode = isDesktop ? !!appSettings?.mobileMode : browserMobile
+  // The phone's own copy (isRemote) is never locked: it's the device Mobile mode serves.
+  const mobileMode = isRemote ? false : isDesktop ? !!appSettings?.mobileMode : browserMobile
   const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
@@ -171,6 +174,21 @@ export default function App() {
     loadProjects().then(setProjects).catch(() => {})
   }, [reloadChats])
 
+  // Phone or Mac (chats live on the PC): pick up chats made on another device whenever this tab comes back
+  // into view. Not while a reply is streaming in, which would be overwritten by the copy on the PC.
+  const statusRef = useRef(status)
+  statusRef.current = status
+  useEffect(() => {
+    if (!isRemote) return
+    const onShow = () => {
+      if (document.visibilityState !== 'visible' || statusRef.current !== 'idle') return
+      reloadChats().catch(() => {})
+      loadProjects().then(setProjects).catch(() => {})
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [reloadChats])
+
   useEffect(() => {
     remember('unix.model', model)
     remember('unix.feature', featureId)
@@ -178,6 +196,18 @@ export default function App() {
   useEffect(() => {
     remember('unix.sidebar', collapsed)
   }, [collapsed])
+  // Phone width: the sidebar is a drawer that slides over the page (src/PhoneLayout.jsx).
+  const narrow = useNarrow()
+  useVisibleViewport(narrow)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  useEffect(() => {
+    if (!narrow) setDrawerOpen(false)
+  }, [narrow])
+  // Picking anything in the drawer closes it.
+  const fromDrawer = (fn) => (...args) => {
+    setDrawerOpen(false)
+    return fn(...args)
+  }
   useEffect(() => {
     remember('unix.mediaOpts', mediaOpts)
   }, [mediaOpts])
@@ -556,6 +586,11 @@ export default function App() {
     setAppSettings((s) => ({ ...s, mobileMode: on }))
     const next = await updateSettings({ mobileMode: on })
     if (next) setAppSettings(next)
+    // Chats made on the phone while Mobile mode was on are in the chats folder now.
+    if (!on) {
+      reloadChats().catch(() => {})
+      loadProjects().then(setProjects).catch(() => {})
+    }
   }
 
   const newChat = () => {
@@ -744,16 +779,18 @@ export default function App() {
   if (mobileMode && view.name !== 'settings') content = <MobileModeLock onTurnOff={() => setMobileMode(false)} />
 
   return (
-    <div className="shell">
+    <div className={`shell ${narrow ? 'narrow' : ''}`}>
+      {narrow && drawerOpen && <div className="drawer-scrim" onClick={() => setDrawerOpen(false)} />}
       <Sidebar
-        collapsed={collapsed}
-        onToggle={() => setCollapsed((c) => !c)}
+        collapsed={narrow ? false : collapsed}
+        drawer={narrow ? (drawerOpen ? 'open' : 'closed') : null}
+        onToggle={narrow ? () => setDrawerOpen(false) : () => setCollapsed((c) => !c)}
         chats={chatList}
         projects={projects}
         view={view}
-        onNav={setView}
-        onNewChat={newChat}
-        onSearch={() => setSearchOpen(true)}
+        onNav={fromDrawer(setView)}
+        onNewChat={fromDrawer(newChat)}
+        onSearch={fromDrawer(() => setSearchOpen(true))}
         onRename={renameChat}
         onDelete={removeChat}
         mobileMode={mobileMode}
@@ -765,6 +802,11 @@ export default function App() {
         }
       />
       <div className="main">
+        {narrow && (
+          <button className="icon-btn drawer-btn" title="Open menu" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
+            <SidebarIcon />
+          </button>
+        )}
         <EngineBanner engine={engine} />
         {error && (
           <div className="error" onClick={() => setError('')} title="Click to dismiss">
@@ -773,6 +815,7 @@ export default function App() {
         )}
         {content}
       </div>
+      {!isDesktop && matchMedia('(pointer: coarse)').matches && <PullToRefresh />}
       {loadingInfo && <LoadingOverlay info={loadingInfo} />}
       {searchOpen && (
         <SearchModal

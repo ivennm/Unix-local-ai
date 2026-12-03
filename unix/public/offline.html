@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- Shown on a phone or Mac by public/sw.js when the PC can't be reached. Self-contained: it has to work
+     with the PC off. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Unix</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f1f4;
+        --card: #fffafc;
+        --text: #3a2e35;
+        --dim: #7d6b75;
+        --border: #e4d6de;
+        --accent: #c96f93;
+        --on-accent: #fff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1a1c21;
+          --card: #23262d;
+          --text: #e8e6ea;
+          --dim: #9a97a3;
+          --border: #34373f;
+          --accent: #e48fb1;
+          --on-accent: #2a1a22;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; padding: 24px;
+        padding-top: calc(24px + env(safe-area-inset-top)); padding-bottom: calc(24px + env(safe-area-inset-bottom));
+        background: var(--bg); color: var(--text);
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      .card {
+        width: 100%; max-width: 400px; padding: 28px 24px 24px; border-radius: 20px; text-align: center;
+        background: var(--card); border: 1px solid var(--border);
+        display: flex; flex-direction: column; align-items: center; gap: 12px;
+      }
+      img { width: 84px; height: 84px; border-radius: 20px; }
+      h1 { margin: 4px 0 0; font-size: 22px; font-weight: 650; }
+      p { margin: 0; line-height: 1.5; color: var(--dim); font-size: 15px; }
+      ul { margin: 0; padding: 0 0 0 18px; text-align: left; color: var(--dim); font-size: 15px; line-height: 1.6; }
+      button {
+        margin-top: 6px; padding: 11px 22px; border: none; border-radius: 12px; font: inherit; font-weight: 600;
+        background: var(--accent); color: var(--on-accent); cursor: pointer;
+      }
+      .status { font-size: 13px; min-height: 1.2em; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="./apple-touch-icon.png" alt="" />
+      <h1>Unix on your PC isn’t running</h1>
+      <p>Your phone uses Unix on your PC, and it can’t reach it right now. On the PC:</p>
+      <ul>
+        <li>Open Unix and turn on <strong>Mobile mode</strong>.</li>
+        <li>Make sure the PC is awake and connected to Tailscale.</li>
+      </ul>
+      <button id="retry">Try again</button>
+      <p class="status" id="status">This page reloads by itself when the PC is back.</p>
+    </main>
+    <script>
+      // Reload once the PC answers. The manifest is a small file the service worker doesn't intercept.
+      const status = document.getElementById('status')
+      async function check(manual) {
+        if (manual) status.textContent = 'Checking…'
+        try {
+          const r = await fetch('./manifest.webmanifest', { cache: 'no-store' })
+          if (r.ok) return location.reload()
+        } catch {}
+        if (manual) status.textContent = 'Still can’t reach the PC. This page keeps trying.'
+      }
+      document.getElementById('retry').addEventListener('click', () => check(true))
+      setInterval(() => check(false), 8000)
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check(false))
+    </script>
+  </body>
+</html>

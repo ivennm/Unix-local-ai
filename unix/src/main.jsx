@@ -23,3 +23,9 @@ createRoot(document.getElementById('root')).render(
 if (import.meta.env.DEV) {
   import('./DevThemePanel.jsx').then((m) => m.mount())
 }
+
+// Phone or Mac (Mobile mode): a service worker shows "Unix on your PC isn't running" instead of a blank page
+// when the PC can't be reached (public/sw.js). Not in the desktop app.
+if (window.unixRemote && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {})
+}

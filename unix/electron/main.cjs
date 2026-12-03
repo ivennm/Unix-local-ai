@@ -1,5 +1,5 @@
 // Electron shell for Unix: window + file-based storage in user-chosen folders.
-const { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, net, nativeTheme } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, net, nativeTheme, powerSaveBlocker } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const os = require('node:os')
@@ -12,6 +12,7 @@ const comfyLib = require('./comfy.cjs')
 const voiceLib = require('./voice.cjs')
 const dl = require('./downloads.cjs')
 const { createUpdater } = require('./updater.cjs')
+const { createGateway } = require('./gateway.cjs')
 const CATALOG = require('./catalog.json')
 
 // Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
@@ -45,7 +46,41 @@ let mainWindow = null
 
 const send = (channel, data) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data)
+  if (REMOTE_EVENTS.has(channel)) gateway?.broadcast(channel, data)
 }
+
+// Features a phone or Mac in Mobile mode may use, through the gateway (electron/gateway.cjs): the same
+// functions the PC window calls over IPC. share() registers both. Downloads, folders and settings stay PC-only.
+const remoteCalls = {}
+function share(name, fn) {
+  ipcMain.handle(name, (_e, ...args) => fn(...args))
+  remoteCalls[name] = fn
+}
+// Live updates the phone needs: image/video progress and the image engine's state.
+const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status'])
+
+// Mobile mode: serves the interface and chat to the owner's phone/Mac over Tailscale (electron/gateway.cjs).
+// Keep the PC from sleeping while Mobile mode serves a phone. The screen may still turn off.
+let awakeId = null
+function keepAwake(on) {
+  if (on && awakeId === null) awakeId = powerSaveBlocker.start('prevent-app-suspension')
+  if (!on && awakeId !== null) {
+    powerSaveBlocker.stop(awakeId)
+    awakeId = null
+  }
+}
+const gateway = createGateway({
+  ollamaUrl: OLLAMA_URL,
+  onStatus: (s) => {
+    keepAwake(s.state === 'on')
+    send('mobile:status', s)
+  },
+  store: () => chatStore,
+  calls: remoteCalls,
+  mediaAllowed: (p) => inMediaRoot(p) || inThemeGifs(p), // generated files and theme GIFs
+})
+ipcMain.handle('mobile:status', () => gateway.getStatus())
+ipcMain.handle('mobile:retry', () => gateway.retry())
 
 const engine = createEngine({
   userData: app.getPath('userData'),
@@ -237,7 +272,7 @@ const inThemeGifs = (p) =>
 
 ipcMain.handle('themeGifs:init', (_e, ids) => ensureThemeGifs(Array.isArray(ids) ? ids.map(String) : []).catch(() => {}))
 // { dir, inchat: [{ file, path, keywords }], outchat: [...] } for one theme.
-ipcMain.handle('themeGifs:list', async (_e, id) => {
+share('themeGifs:list', async (id) => {
   if (!THEME_ID.test(String(id))) return null
   const dir = path.join(themeGifsRoot(), String(id))
   const out = { dir }
@@ -261,7 +296,7 @@ ipcMain.handle('themeGifs:open', async (_e, id) => {
 
 // Hardware doesn't change while the app runs, so scan once unless asked to re-scan.
 let hardware = null
-ipcMain.handle('hardware:scan', async (_e, force) => {
+share('hardware:scan', async (force) => {
   if (!hardware || force) hardware = scanHardware()
   return hardware
 })
@@ -315,6 +350,7 @@ ipcMain.handle('settings:update', async (_e, patch) => {
   Object.assign(settings, clean)
   await writeJson(SETTINGS_FILE, settings)
   await writeUninstallHint()
+  if ('mobileMode' in clean) gateway.setEnabled(!!clean.mobileMode) // status arrives as 'mobile:status'
   // Ollama reads OLLAMA_MODELS at startup, so a new folder needs a restart.
   const running = ['ready', 'starting'].includes(engine.getStatus().state)
   if (dirChanged && running) await engine.restart()
@@ -495,8 +531,8 @@ ipcMain.handle('pull:status', () => ({ jobs: allJobs(), pending: settings.pendin
 // ---------- Image & video (ComfyUI) ----------
 
 // Image/video/voice models that are fully on disk (catalog model names).
-ipcMain.handle('comfy:installed', () => dl.installedFileModels(currentModelsDir(), CATALOG))
-ipcMain.handle('comfy:status', () => comfy.getStatus())
+share('comfy:installed', () => dl.installedFileModels(currentModelsDir(), CATALOG))
+share('comfy:status', () => comfy.getStatus())
 ipcMain.handle('comfy:openLog', () => shell.openPath(comfy.logFile))
 
 // Free the GPU for ComfyUI: unload whatever Ollama has loaded.
@@ -513,7 +549,7 @@ async function unloadOllamaModels() {
 
 let mediaBusy = false
 // req: { jobId, modelId (catalog id), prompt, aspect, seconds }
-ipcMain.handle('media:generate', async (_e, req) => {
+share('media:generate', async (req) => {
   const entry = CATALOG.models.find((m) => m.comfy && m.id === req?.modelId)
   if (!entry) return { ok: false, error: 'Unknown image/video model.' }
   if (!dl.entryReady(currentModelsDir(), entry)) {
@@ -551,7 +587,7 @@ ipcMain.handle('media:generate', async (_e, req) => {
     mediaBusy = false
   }
 })
-ipcMain.handle('media:stop', () => comfy.interrupt())
+share('media:stop', () => comfy.interrupt())
 
 // ---------- Voice (sherpa-onnx, CPU) ----------
 
@@ -563,7 +599,7 @@ function voiceEntry(feature) {
 }
 
 // wav: Uint8Array of a 16 kHz mono 16-bit WAV recorded in the page.
-ipcMain.handle('voice:transcribe', async (_e, wav) => {
+share('voice:transcribe', async (wav) => {
   const entry = voiceEntry('stt')
   if (!entry) return { ok: false, error: 'Speech to text is not downloaded. Get it in Settings → Models.' }
   if (!voiceLib.voiceRuntimeStatus(userData).installed) return { ok: false, error: 'The voice engine is missing. Download the model again.' }
@@ -582,7 +618,7 @@ ipcMain.handle('voice:transcribe', async (_e, wav) => {
 })
 
 // Returns the WAV bytes of `text` (markdown is cleaned up first). opts: { sid, speed }
-ipcMain.handle('voice:speak', async (_e, text, opts = {}) => {
+share('voice:speak', async (text, opts = {}) => {
   const entry = voiceEntry('tts')
   if (!entry) return { ok: false, error: 'Text to speech is not downloaded. Get it in Settings → Models.' }
   const plain = voiceLib.speakableText(text).slice(0, 4000)
@@ -599,16 +635,16 @@ ipcMain.handle('voice:speak', async (_e, text, opts = {}) => {
     await fs.rm(file, { force: true })
   }
 })
-ipcMain.handle('voice:stop', () => voiceLib.stopAll())
+share('voice:stop', () => voiceLib.stopAll())
 // Before a chat model loads: make ComfyUI give the VRAM back.
-ipcMain.handle('media:free', () => comfy.free())
+share('media:free', () => comfy.free())
 
 const mediaRoots = () => [settings.imagesDir, ...(settings.pastImagesDirs || [])].filter(Boolean)
 const inMediaRoot = (p) => {
   const full = path.resolve(p).toLowerCase()
   return mediaRoots().some((r) => full.startsWith(path.resolve(r).toLowerCase() + path.sep))
 }
-ipcMain.handle('media:toGif', async (_e, videoPath) => {
+share('media:toGif', async (videoPath) => {
   if (!inMediaRoot(String(videoPath))) return { ok: false, error: 'Not a generated video.' }
   try {
     const gif = String(videoPath).replace(/\.[^.\\/]+$/, '') + '.gif'
@@ -669,18 +705,26 @@ ipcMain.handle('engine:openLog', () => shell.openPath(engine.logFile))
 
 ipcMain.handle('folder:open', (_e, dir) => shell.openPath(dir))
 
-ipcMain.handle('chats:list', async () => {
-  const files = await fs.readdir(chatsFolder()).catch(() => [])
-  const chats = await Promise.all(
-    files.filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(chatsFolder(), f), null))
-  )
-  return chats.filter(Boolean)
-})
-ipcMain.handle('chats:save', (_e, chat) => writeJson(chatFile(chat.id), chat))
-ipcMain.handle('chats:delete', (_e, id) => fs.rm(chatFile(id), { force: true }))
-
-ipcMain.handle('projects:list', () => readJson(projectsFile(), []))
-ipcMain.handle('projects:save', (_e, projects) => writeJson(projectsFile(), projects))
+// Chats and projects live in the chats folder on this PC. The PC window reaches them over IPC, and a phone or
+// Mac in Mobile mode through the gateway (electron/gateway.cjs), so every device sees the same chats.
+const chatStore = {
+  async listChats() {
+    const files = await fs.readdir(chatsFolder()).catch(() => [])
+    const chats = await Promise.all(
+      files.filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(chatsFolder(), f), null))
+    )
+    return chats.filter(Boolean)
+  },
+  saveChat: (chat) => writeJson(chatFile(chat?.id), chat),
+  deleteChat: (id) => fs.rm(chatFile(id), { force: true }),
+  listProjects: () => readJson(projectsFile(), []),
+  saveProjects: (projects) => writeJson(projectsFile(), Array.isArray(projects) ? projects : []),
+}
+ipcMain.handle('chats:list', () => chatStore.listChats())
+ipcMain.handle('chats:save', (_e, chat) => chatStore.saveChat(chat))
+ipcMain.handle('chats:delete', (_e, id) => chatStore.deleteChat(id))
+ipcMain.handle('projects:list', () => chatStore.listProjects())
+ipcMain.handle('projects:save', (_e, projects) => chatStore.saveProjects(projects))
 
 function createWindow() {
   const win = (mainWindow = new BrowserWindow({
@@ -731,6 +775,8 @@ app.whenReady().then(async () => {
   // The window shows "Starting engine…" until it's ready. Before setup is done, setup starts it
   // (after downloading Ollama and choosing the models folder).
   if (settings.setupDone) engine.start()
+  if (settings.mobileMode) gateway.setEnabled(true)
+  else gateway.cleanupStale()
 })
 
 app.on('second-instance', () => {
@@ -748,7 +794,7 @@ app.on('before-quit', (e) => {
   if (shutdownDone) return
   e.preventDefault()
   voiceLib.stopAll()
-  Promise.all([engine.stop(), comfy.stop()])
+  Promise.all([engine.stop(), comfy.stop(), gateway.stop()])
     .catch(() => {})
     .finally(() => {
       shutdownDone = true
@@ -758,6 +804,7 @@ app.on('before-quit', (e) => {
 // Safety net if the process exits without going through before-quit.
 process.on('exit', () => {
   voiceLib.stopAll()
+  gateway.killSync()
   engine.killSync()
   comfy.killSync()
 })

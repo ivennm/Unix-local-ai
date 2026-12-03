@@ -1,8 +1,13 @@
 // Thin client for the local Ollama server.
 // Desktop app: the private Ollama that main.cjs starts and stops with the app (electron/ollama-process.cjs).
 // Browser dev (npm run dev): your normal Ollama on :11434, proxied at /ollama by Vite.
+import { remote } from './remote.js'
+
 const api = typeof window !== 'undefined' ? window.unixAPI : undefined
 const BASE = api ? api.ollamaUrl : '/ollama'
+// Images, video, voice and the hardware scan: the desktop app's IPC, or on a phone/Mac in Mobile mode the PC
+// through the gateway (src/remote.js). Downloads, folders and settings stay desktop-only (api).
+const pc = api || remote
 
 // Engine = the Ollama process. In the browser there is no managed engine, so report it as ready.
 export const getEngineStatus = () => (api ? api.getEngineStatus() : Promise.resolve({ state: 'ready' }))
@@ -25,29 +30,64 @@ export const deleteModelsFolder = (dir) => (api ? api.deleteModelsFolder(dir) : 
 export const onMoveProgress = (cb) => (api ? api.onMoveProgress(cb) : () => {})
 export const updateSettings = (patch) => (api ? api.updateSettings(patch) : Promise.resolve(null))
 
-// Image & video generation (ComfyUI, electron/comfy.cjs). Desktop only.
-export const getComfyInstalled = () => (api ? api.comfyInstalled() : Promise.resolve([]))
-export const getComfyStatus = () => (api ? api.comfyStatus() : Promise.resolve({ state: 'stopped' }))
-export const onComfyStatus = (cb) => (api ? api.onComfyStatus(cb) : () => {})
+// Image & video generation (ComfyUI, electron/comfy.cjs). Desktop app, or the PC from a phone.
+export const getComfyInstalled = () => (pc ? pc.comfyInstalled() : Promise.resolve([]))
+export const getComfyStatus = () => (pc ? pc.comfyStatus() : Promise.resolve({ state: 'stopped' }))
+export const onComfyStatus = (cb) => (pc ? pc.onComfyStatus(cb) : () => {})
 export const openComfyLog = () => api?.openComfyLog()
-export const generateMedia = (req) => (api ? api.generateMedia(req) : Promise.resolve(desktopOnly))
-export const stopMedia = () => api?.stopMedia()
-export const freeMedia = () => (api ? api.freeMedia() : Promise.resolve())
-export const mediaToGif = (p) => (api ? api.mediaToGif(p) : Promise.resolve(desktopOnly))
+export const generateMedia = (req) => (pc ? pc.generateMedia(req) : Promise.resolve(desktopOnly))
+export const stopMedia = () => pc?.stopMedia()
+export const freeMedia = () => (pc ? pc.freeMedia() : Promise.resolve())
+export const mediaToGif = (p) => (pc ? pc.mediaToGif(p) : Promise.resolve(desktopOnly))
+// On a phone there's no folder to show; "Open" opens the file in a new tab.
+export const canShowMedia = !!api
 export const showMedia = (p) => api?.showMedia(p)
-export const openMedia = (p) => api?.openMedia(p)
-export const onMediaProgress = (cb) => (api ? api.onMediaProgress(cb) : () => {})
-// Voice: speech to text / text to speech (electron/voice.cjs). Desktop only.
-export const transcribe = (wav) => (api ? api.transcribe(wav) : Promise.resolve(desktopOnly))
-export const speakText = (text, opts) => (api ? api.speak(text, opts) : Promise.resolve(desktopOnly))
-export const stopVoice = () => api?.stopVoice()
+export const openMedia = (p) => (api ? api.openMedia(p) : remote && window.open(mediaUrl(p), '_blank'))
+// Phone or Mac: save a generated file onto the device. Images and GIFs open the share sheet (Save Image puts
+// them in Photos). Videos, and browsers without file sharing, download the file instead (iPhone: Files app).
+export const canSaveMedia = !!remote
+const MEDIA_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' }
+export async function saveMedia(p) {
+  const name = String(p).split(/[\\/]/).pop()
+  const type = MEDIA_TYPES[name.split('.').pop().toLowerCase()] || 'application/octet-stream'
+  if (type.startsWith('image/') && navigator.canShare) {
+    try {
+      const blob = await (await fetch(mediaUrl(p))).blob()
+      const file = new File([blob], name, { type })
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] })
+        return
+      }
+    } catch (e) {
+      if (e?.name === 'AbortError') return // closed the share sheet
+    }
+  }
+  const a = document.createElement('a')
+  a.href = `${mediaUrl(p)}&download=1`
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+export const onMediaProgress = (cb) => (pc ? pc.onMediaProgress(cb) : () => {})
+// Voice: speech to text / text to speech (electron/voice.cjs). Desktop app, or the PC from a phone.
+export const transcribe = (wav) => (pc ? pc.transcribe(wav) : Promise.resolve(desktopOnly))
+export const speakText = (text, opts) => (pc ? pc.speak(text, opts) : Promise.resolve(desktopOnly))
+export const stopVoice = () => pc?.stopVoice()
 
-// URL the page can load a generated file from (served by main.cjs, images folder only).
-export const mediaUrl = (p) => `unix-media://file/?path=${encodeURIComponent(p)}`
+// URL the page can load a generated file from (images folder only): served by main.cjs in the desktop app,
+// by the gateway on a phone.
+export const mediaUrl = (p) =>
+  remote ? `/__unix/media?path=${encodeURIComponent(p)}` : `unix-media://file/?path=${encodeURIComponent(p)}`
 export const openEngineLog = () => api?.openEngineLog()
 
+// Mobile mode gateway (electron/gateway.cjs): { state: off|starting|on|error, url, qr, device, error, link }.
+export const getMobileStatus = () => (api ? api.mobileStatus() : Promise.resolve({ state: 'off' }))
+export const onMobileStatus = (cb) => (api ? api.onMobileStatus(cb) : () => {})
+export const retryMobile = () => api?.retryMobile()
+
 // Hardware scan (electron/hardware.cjs). null in the browser, where every model is offered.
-export const scanHardware = (force) => (api ? api.scanHardware(force) : Promise.resolve(null))
+export const scanHardware = (force) => (pc ? pc.scanHardware(force) : Promise.resolve(null))
 
 export async function listModels() {
   const r = await fetch(`${BASE}/api/tags`)

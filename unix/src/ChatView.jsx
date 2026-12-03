@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { shortName } from './Composer.jsx'
-import { mediaUrl, mediaToGif, showMedia, openMedia } from './ollama.js'
+import { mediaUrl, mediaToGif, showMedia, openMedia, canShowMedia, canSaveMedia, saveMedia } from './ollama.js'
 import { speak, stopSpeaking, onSpeechState } from './speech.js'
 import { SpeakerIcon, StopIcon } from './Icons.jsx'
 import { ReactionGif } from './GifViews.jsx'
@@ -192,20 +192,27 @@ function MediaReply({ m, busy, progress, onLoaded }) {
         )
       )}
       <div className="media-actions">
+        {canSaveMedia && (
+          <button className="ghost small-btn" onClick={() => saveMedia(m.media[0].path)}>
+            Save
+          </button>
+        )}
         <button className="ghost small-btn" onClick={() => openMedia(m.media[0].path)}>
           Open
         </button>
-        <button className="ghost small-btn" onClick={() => showMedia(m.media[0].path)}>
-          Show in folder
-        </button>
+        {canShowMedia && (
+          <button className="ghost small-btn" onClick={() => showMedia(m.media[0].path)}>
+            Show in folder
+          </button>
+        )}
         {m.kind === 'video' && !gif?.path && (
           <button className="ghost small-btn" disabled={gif?.busy} onClick={() => makeGif(m.media[0].path)}>
             {gif?.busy ? 'Making GIF…' : 'Save as GIF'}
           </button>
         )}
         {gif?.path && (
-          <button className="ghost small-btn" onClick={() => showMedia(gif.path)}>
-            GIF saved · Show
+          <button className="ghost small-btn" onClick={() => (canShowMedia ? showMedia(gif.path) : saveMedia(gif.path))}>
+            {canShowMedia ? 'GIF saved · Show' : 'Save GIF'}
           </button>
         )}
         {gif?.error && <span className="small bad">{gif.error}</span>}
