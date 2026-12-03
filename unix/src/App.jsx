@@ -19,7 +19,11 @@ import {
   stopMedia,
   freeMedia,
   onMediaProgress,
+  askReactionGif,
 } from './ollama.js'
+import { THEMES } from './themes.js'
+import { useTheme, useGifPrefs, useThemeGifs, initThemeGifs, chooseReaction, gifRef } from './themeGifs.js'
+import { OutchatGif, GreetingGif } from './GifViews.jsx'
 import { featureStates, modelSettings } from './modelState.js'
 import { speak } from './speech.js'
 import {
@@ -71,6 +75,9 @@ export default function App() {
   const [status, setStatus] = useState('idle') // idle | loading | generating
   const [loadingInfo, setLoadingInfo] = useState(null) // { title, detail } while a model loads (full-window overlay)
   const [genChatId, setGenChatId] = useState(null)
+  // The first reply after the app opens also loads the model into VRAM, so it's slower: say so until text arrives.
+  const firstReplyRef = useRef(true)
+  const [warming, setWarming] = useState(false)
   const [error, setError] = useState('')
   const [gpu, setGpu] = useState(null)
   const [engine, setEngine] = useState({ state: 'starting' })
@@ -89,6 +96,16 @@ export default function App() {
   const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
+  // Theme GIFs (theme-gifs/<theme>/{inchat,outchat}): folders made for every theme on start.
+  const theme = useTheme()
+  const gifPrefs = useGifPrefs()
+  const [gifsInit, setGifsInit] = useState(0)
+  const themeGifs = useThemeGifs(theme, gifsInit)
+  const reactionRef = useRef(null)
+  reactionRef.current = { theme, gifs: themeGifs.inchat, on: gifPrefs.inchat }
+  useEffect(() => {
+    Promise.resolve(initThemeGifs(THEMES.map((t) => t.id))).finally(() => setGifsInit(1))
+  }, [])
 
   // Ollama models + image/video models (ComfyUI files) that are on disk.
   const installedNames = useMemo(
@@ -335,6 +352,8 @@ export default function App() {
     ]
 
     let reply = { role: 'assistant', content: '', thinking: '', model }
+    setWarming(firstReplyRef.current)
+    firstReplyRef.current = false
     const put = () =>
       setChats((cs) => (cs[id] ? { ...cs, [id]: { ...cs[id], messages: [...history, reply] } } : cs))
 
@@ -347,6 +366,7 @@ export default function App() {
         num_ctx: slot?.num_ctx ?? DEFAULT_CTX,
         signal: controller.signal,
         onChunk: ({ content, thinking }) => {
+          setWarming(false)
           reply = { ...reply, content: reply.content + content, thinking: reply.thinking + thinking }
           put()
         },
@@ -362,12 +382,42 @@ export default function App() {
       else setError(String(e.message || e))
     } finally {
       abortRef.current = null
+      setWarming(false)
       put()
       const latest = chatsRef.current[id]
       if (latest) saveChat({ ...latest, messages: [...history, reply], updatedAt: Date.now() })
       setStatus('idle')
       setGenChatId(null)
     }
+    if (!reply.stopped && reply.content) {
+      addReaction(id, history, reply, slot?.num_ctx ?? DEFAULT_CTX).catch(() => {})
+    }
+  }
+
+  // Maybe put a reaction GIF under a finished reply (rules in src/themeGifs.js). The reply text is untouched.
+  async function addReaction(id, history, reply, num_ctx) {
+    const { theme, gifs, on } = reactionRef.current
+    if (!on || !gifs.length) return
+    const userText = history[history.length - 1]?.content || ''
+    const choice = chooseReaction({ history, text: userText, gifs })
+    if (!choice) return
+    let g = choice.gif
+    if (!g) {
+      // Several topics at once: let the model pick (or say none).
+      const names = choice.ask.map((x) => x.file.replace(/\.[^.]+$/, ''))
+      const answer = await askReactionGif({ model: reply.model, num_ctx, userText, replyText: reply.content, options: names })
+      if (answer === 'none') return
+      g = answer ? choice.ask[names.indexOf(answer)] : choice.fallback
+    }
+    if (!g) return
+    const ref = gifRef(theme, g)
+    const idx = history.length
+    const withGif = (c) => ({ ...c, messages: c.messages.map((m, i) => (i === idx ? { ...m, gif: ref } : m)) })
+    // Only if the chat hasn't moved on (a newer message would be overwritten by this save).
+    const latest = chatsRef.current[id]
+    if (!latest || latest.messages.length !== idx + 1) return
+    setChats((cs) => (cs[id]?.messages.length === idx + 1 ? { ...cs, [id]: withGif(cs[id]) } : cs))
+    saveChat(withGif({ ...latest, messages: [...history, reply], updatedAt: Date.now() }))
   }
 
   // Image/video: one generation per message. The reply holds the saved files (or an error).
@@ -531,7 +581,9 @@ export default function App() {
         <div className="chat-scroll">
           <ChatView
             chat={openChat}
+            reactions={gifPrefs.inchat ? { theme, gifs: themeGifs.inchat } : null}
             generating={status === 'generating' && genChatId === openChat.id}
+            warming={warming && genChatId === openChat.id}
             mediaProgress={mediaProgress}
             voice={voice}
           />
@@ -605,6 +657,7 @@ export default function App() {
       <>
         <div className="topbar home-topbar">{pills}</div>
         <div className="home">
+          {gifPrefs.inchat && themeGifs.inchat.length > 0 && <GreetingGif gifs={themeGifs.inchat} />}
           <h1 className="greet">
             <span className="logo" aria-hidden="true" />
             {greeting()}
@@ -644,6 +697,11 @@ export default function App() {
         onSearch={() => setSearchOpen(true)}
         onRename={renameChat}
         onDelete={removeChat}
+        gif={
+          gifPrefs.outchat && themeGifs.outchat.length > 0 ? (
+            <OutchatGif key={theme} gifs={themeGifs.outchat} busy={status === 'generating'} />
+          ) : null
+        }
       />
       <div className="main">
         <EngineBanner engine={engine} />

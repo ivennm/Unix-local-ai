@@ -27,6 +27,12 @@
       "electron/**",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "build/theme-gifs",
+        "to": "theme-gifs"
+      }
+    ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.png"

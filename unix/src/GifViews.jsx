@@ -1,0 +1,58 @@
+// Theme GIFs on screen (picking rules are in themeGifs.js).
+import { useEffect, useRef, useState } from 'react'
+import { mediaUrl } from './ollama.js'
+import { chooseOutchat, greetingGif, OUTCHAT_EVERY } from './themeGifs.js'
+
+const filesKey = (gifs) => gifs.map((g) => g.file).join('|')
+
+// Sidebar, between the chats and Settings. Changes every 15 minutes; while a reply is being written
+// it shows a "busy" one (e.g. listening-to-music.gif) if the theme has one, then goes back.
+export function OutchatGif({ gifs, busy }) {
+  const [idle, setIdle] = useState(() => chooseOutchat(gifs))
+  const [busyGif, setBusyGif] = useState(null)
+  const key = filesKey(gifs)
+  const gifsRef = useRef(gifs)
+  gifsRef.current = gifs
+
+  // New pick when the folder's contents change (keep the current one if it's still there), and every 15 min.
+  useEffect(() => {
+    setIdle((cur) => (cur && gifsRef.current.some((g) => g.file === cur.file) ? cur : chooseOutchat(gifsRef.current)))
+    const t = setInterval(() => setIdle((cur) => chooseOutchat(gifsRef.current, { current: cur?.file })), OUTCHAT_EVERY)
+    return () => clearInterval(t)
+  }, [key])
+
+  useEffect(() => {
+    if (!busy) return setBusyGif(null)
+    const b = chooseOutchat(gifsRef.current, { busy: true })
+    setBusyGif(b && b.tags.some((t) => ['music', 'listening', 'thinking', 'typing', 'working', 'writing'].includes(t)) ? b : null)
+  }, [busy])
+
+  const g = busyGif || idle
+  if (!g) return null
+  return (
+    <div className="outchat-gif">
+      <img src={mediaUrl(g.path)} alt="" draggable={false} />
+    </div>
+  )
+}
+
+// New-chat screen: a time-of-day GIF (morning.gif before noon…) above the greeting.
+export function GreetingGif({ gifs }) {
+  const [g, setG] = useState(() => greetingGif(gifs))
+  const key = filesKey(gifs)
+  useEffect(() => {
+    setG((cur) => (cur && gifs.some((x) => x.file === cur.file) ? cur : greetingGif(gifs)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  if (!g) return null
+  return <img className="greeting-gif" src={mediaUrl(g.path)} alt="" draggable={false} />
+}
+
+// Under an assistant reply. Hidden if the file was removed.
+export function ReactionGif({ path, onLoad }) {
+  const [broken, setBroken] = useState(false)
+  if (!path || broken) return null
+  return (
+    <img className="reaction-gif" src={mediaUrl(path)} alt="" draggable={false} onLoad={onLoad} onError={() => setBroken(true)} />
+  )
+}

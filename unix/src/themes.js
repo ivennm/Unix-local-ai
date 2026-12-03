@@ -10,7 +10,7 @@ export const THEMES = [
   },
   {
     id: 'custard',
-    name: 'Custard',
+    name: 'Cute Pompompurin',
     dark: false,
     description: 'Cream paper, denim blue and butter yellow with hand-drawn outlines.',
     swatches: ['#efe8dc', '#5b7fae', '#f7dc93', '#8fb2a6', '#d9666b', '#2f2925'],
@@ -34,5 +34,6 @@ export function applyTheme(id) {
   document.documentElement.dataset.theme = theme.id
   localStorage.setItem(KEY, JSON.stringify(theme.id))
   window.unixAPI?.setTheme?.({ dark: theme.dark, background: theme.swatches[0] })
+  window.dispatchEvent(new CustomEvent('unix-theme', { detail: theme.id }))
   return theme.id
 }

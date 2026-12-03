@@ -159,11 +159,90 @@ ipcMain.handle('settings:setChatsDir', async (_e, dir) => {
 
 ipcMain.handle('settings:setImagesDir', async (_e, dir) => {
   await fs.mkdir(dir, { recursive: true })
+  const oldGifs = themeGifsRoot()
   // Older chats still show images saved in earlier folders.
   settings.pastImagesDirs = [...new Set([...(settings.pastImagesDirs || []), settings.imagesDir])]
   settings.imagesDir = dir
   await writeJson(SETTINGS_FILE, settings)
+  // theme-gifs lives next to the images folder, so it moves with it (copied; files already there are kept).
+  if (path.resolve(oldGifs).toLowerCase() !== path.resolve(themeGifsRoot()).toLowerCase()) {
+    await fs.cp(oldGifs, themeGifsRoot(), { recursive: true, force: false, errorOnExist: false }).catch(() => {})
+  }
   return settings
+})
+
+// ---------- Theme GIFs ----------
+// <folder next to Images>/theme-gifs/<theme id>/{inchat,outchat}/. "outchat" plays in the sidebar,
+// "inchat" as reactions inside chats. GIFs bundled with the app (build/theme-gifs) are copied in once per theme.
+const GIF_KINDS = ['inchat', 'outchat']
+const GIF_EXT = /\.(gif|png|webp|jpe?g|apng)$/i
+const THEME_ID = /^[a-z0-9-]+$/
+const themeGifsRoot = () => path.join(path.dirname(settings.imagesDir), 'theme-gifs')
+const bundledGifsDir = () =>
+  app.isPackaged ? path.join(process.resourcesPath, 'theme-gifs') : path.join(__dirname, '..', 'build', 'theme-gifs')
+const GIFS_README = `Theme GIFs for Unix
+
+Each theme has its own folder (named by the theme's id, e.g. "custard" is the Cute theme):
+  inchat   GIFs sent as reactions inside a chat
+  outchat  GIFs shown in the sidebar, above Settings
+
+File names decide when a GIF is used. Words in the name are its keywords:
+  sad.gif, sad-shocked.gif   used when the chat is about something sad
+  morning.gif                shown on a new chat in the morning
+  listening-to-music.gif     (outchat) shown while a reply is being written
+A name made of random characters (e.g. 6a32b163.gif) fits anything and is used now and then.
+Time words (morning, afternoon, evening, night) match the time of day.
+
+Extra keywords: add a keywords.json next to the GIFs, for example
+  { "sad.gif": ["upset", "cry", "lonely"] }
+
+New files show up when you switch back to Unix.
+`
+
+async function ensureThemeGifs(ids) {
+  const root = themeGifsRoot()
+  for (const id of ids.filter((i) => THEME_ID.test(i))) {
+    for (const kind of GIF_KINDS) await fs.mkdir(path.join(root, id, kind), { recursive: true })
+  }
+  await fs.writeFile(path.join(root, 'README.txt'), GIFS_README, { flag: 'wx' }).catch(() => {})
+  const seeded = new Set(settings.themeGifsSeeded || [])
+  const bundled = await fs.readdir(bundledGifsDir()).catch(() => [])
+  let changed = false
+  for (const id of bundled.filter((i) => THEME_ID.test(i) && !seeded.has(i))) {
+    await fs.cp(path.join(bundledGifsDir(), id), path.join(root, id), { recursive: true, force: false, errorOnExist: false })
+    seeded.add(id)
+    changed = true
+  }
+  if (changed) {
+    settings.themeGifsSeeded = [...seeded]
+    await writeJson(SETTINGS_FILE, settings)
+  }
+}
+const inThemeGifs = (p) =>
+  path.resolve(p).toLowerCase().startsWith(path.resolve(themeGifsRoot()).toLowerCase() + path.sep)
+
+ipcMain.handle('themeGifs:init', (_e, ids) => ensureThemeGifs(Array.isArray(ids) ? ids.map(String) : []).catch(() => {}))
+// { dir, inchat: [{ file, path, keywords }], outchat: [...] } for one theme.
+ipcMain.handle('themeGifs:list', async (_e, id) => {
+  if (!THEME_ID.test(String(id))) return null
+  const dir = path.join(themeGifsRoot(), String(id))
+  const out = { dir }
+  for (const kind of GIF_KINDS) {
+    const folder = path.join(dir, kind)
+    const files = (await fs.readdir(folder).catch(() => [])).filter((f) => GIF_EXT.test(f)).sort()
+    const keywords = await readJson(path.join(folder, 'keywords.json'), {})
+    out[kind] = files.map((file) => ({
+      file,
+      path: path.join(folder, file),
+      keywords: Array.isArray(keywords?.[file]) ? keywords[file].map(String) : [],
+    }))
+  }
+  return out
+})
+ipcMain.handle('themeGifs:open', async (_e, id) => {
+  if (!THEME_ID.test(String(id))) return
+  await ensureThemeGifs([String(id)]).catch(() => {})
+  return shell.openPath(path.join(themeGifsRoot(), String(id)))
 })
 
 // Hardware doesn't change while the app runs, so scan once unless asked to re-scan.
@@ -626,10 +705,10 @@ app.whenReady().then(async () => {
       cb({ responseHeaders: h })
     }
   )
-  // unix-media://file/?path=<file>: generated images/videos, only from the images folder(s).
+  // unix-media://file/?path=<file>: generated images/videos and theme GIFs, only from those folders.
   protocol.handle('unix-media', (req) => {
     const p = new URL(req.url).searchParams.get('path') || ''
-    if (!inMediaRoot(p)) return new Response('Not found', { status: 404 })
+    if (!p || !(inMediaRoot(p) || inThemeGifs(p))) return new Response('Not found', { status: 404 })
     return net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
   })
   createWindow()

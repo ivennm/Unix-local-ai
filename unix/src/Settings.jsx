@@ -19,6 +19,7 @@ import {
 import { shortName } from './Composer.jsx'
 import { VOICES, speak, stopSpeaking } from './speech.js'
 import { THEMES, applyTheme, savedTheme } from './themes.js'
+import { useGifPrefs, setGifPrefs, openThemeGifs } from './themeGifs.js'
 
 const SPACE_MARGIN_GB = 2
 const lower = (s) => String(s || '').toLowerCase()
@@ -326,9 +327,11 @@ function FolderRow({ label, hint, path, disabled, onChange }) {
   )
 }
 
-// Color theme picker.
+// Color theme picker, and the theme's GIFs (theme-gifs/<theme>/{inchat,outchat}).
 function Appearance() {
   const [theme, setTheme] = useState(savedTheme)
+  const gifs = useGifPrefs()
+  const themeName = THEMES.find((t) => t.id === theme)?.name
   return (
     <section className="card settings-section">
       <h3>Appearance</h3>
@@ -347,6 +350,29 @@ function Appearance() {
             <span className="dim small">{t.description}</span>
           </button>
         ))}
+      </div>
+      <div className="gif-settings">
+        <h4>Theme GIFs</h4>
+        <label className="check">
+          <input type="checkbox" checked={gifs.inchat} onChange={(e) => setGifPrefs({ inchat: e.target.checked })} />
+          In-chat GIFs <span className="dim">(reactions under replies, and on the new-chat screen)</span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={gifs.outchat} onChange={(e) => setGifPrefs({ outchat: e.target.checked })} />
+          Out-chat GIFs <span className="dim">(in the sidebar, above Settings)</span>
+        </label>
+        {isDesktop && (
+          <div className="gif-folder">
+            <button className="ghost" onClick={() => openThemeGifs(theme)}>
+              Open GIF folder
+            </button>
+            <span className="dim small">
+              {themeName}'s GIFs live in <code>theme-gifs\{theme}</code> next to your images folder. Put GIFs in{' '}
+              <code>inchat</code> or <code>outchat</code>; words in the file name (sad, morning, workout…) decide when
+              they show up, random names fit anywhere.
+            </span>
+          </div>
+        )}
       </div>
     </section>
   )

@@ -5,8 +5,10 @@ import { shortName } from './Composer.jsx'
 import { mediaUrl, mediaToGif, showMedia, openMedia } from './ollama.js'
 import { speak, stopSpeaking, onSpeechState } from './speech.js'
 import { SpeakerIcon, StopIcon } from './Icons.jsx'
+import { ReactionGif } from './GifViews.jsx'
 
-export default function ChatView({ chat, generating, mediaProgress, voice }) {
+// reactions: { theme, gifs } of the current theme, or null when in-chat GIFs are off.
+export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions }) {
   const bottomRef = useRef(null)
   const [reading, setReading] = useState({ key: null, state: 'idle' })
   useEffect(() => {
@@ -43,9 +45,26 @@ export default function ChatView({ chat, generating, mediaProgress, voice }) {
                 {m.content ? (
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
                 ) : (
-                  generating && isLast && <span className="cursor">▍</span>
+                  generating &&
+                  isLast && (
+                    <>
+                      {warming && (
+                        <div className="warming">
+                          <span className="spinner" /> The first message after opening Unix takes a bit longer while
+                          the model loads. Please wait…
+                        </div>
+                      )}
+                      <span className="cursor">▍</span>
+                    </>
+                  )
                 )}
                 {m.stopped && <div className="meta">Stopped</div>}
+                {m.gif && reactions && m.gif.theme === reactions.theme && (
+                  <ReactionGif
+                    path={reactions.gifs.find((g) => g.file === m.gif.file)?.path}
+                    onLoad={() => isLast && bottomRef.current?.scrollIntoView({ block: 'end' })}
+                  />
+                )}
               </div>
             ) : (
               <div className="user-text">{m.content}</div>

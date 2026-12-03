@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('unixAPI', {
   mediaToGif: (p) => ipcRenderer.invoke('media:toGif', p),
   showMedia: (p) => ipcRenderer.invoke('media:show', p),
   openMedia: (p) => ipcRenderer.invoke('media:open', p),
+  // Theme GIFs (theme-gifs/<theme>/{inchat,outchat})
+  initThemeGifs: (ids) => ipcRenderer.invoke('themeGifs:init', ids),
+  listThemeGifs: (id) => ipcRenderer.invoke('themeGifs:list', id),
+  openThemeGifs: (id) => ipcRenderer.invoke('themeGifs:open', id),
   onMediaProgress: (cb) => {
     const handler = (_e, p) => cb(p)
     ipcRenderer.on('media:progress', handler)

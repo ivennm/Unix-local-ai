@@ -574,3 +574,16 @@ video.media-item { cursor: default; }
 .theme-swatches { display: flex; height: 34px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(0, 0, 0, 0.25); }
 .theme-swatches span { flex: 1; }
 .theme-name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; }
+
+/* ---------- Theme GIFs (src/GifViews.jsx) ---------- */
+.outchat-gif { display: flex; justify-content: center; padding: 8px 0 2px; }
+.outchat-gif img { max-width: 100%; max-height: 120px; object-fit: contain; border-radius: 10px; }
+.greeting-gif { max-height: 120px; max-width: 200px; object-fit: contain; margin-bottom: -16px; border-radius: 12px; }
+.reaction-gif { display: block; max-height: 110px; max-width: 160px; object-fit: contain; margin-top: 8px; border-radius: 10px; }
+.gif-settings { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.gif-settings h4 { margin: 0 0 2px; font-size: 14px; }
+.gif-settings label.check { flex-direction: row; align-items: center; gap: 8px; }
+.settings-section .gif-settings label.check input { display: inline-block; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.gif-folder { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.gif-folder .small { line-height: 1.5; }
+.warming { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); margin-bottom: 4px; }

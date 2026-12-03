@@ -118,6 +118,46 @@ export async function streamChat({ model, messages, num_ctx, signal, onChunk }) 
   return stats
 }
 
+// Reaction GIFs (src/themeGifs.js): when a message touches several topics, ask the loaded model which
+// GIF fits. Short and non-streamed; same num_ctx as the chat so Ollama doesn't reload the model.
+// Returns one of `options` or 'none'; null if the model gave nothing usable.
+export async function askReactionGif({ model, num_ctx, userText, replyText, options }) {
+  const prompt =
+    `A chat app adds a small reaction GIF under the assistant's reply.\n` +
+    `User said: """${String(userText).slice(0, 800)}"""\n` +
+    `Assistant replied: """${String(replyText).slice(0, 600)}"""\n` +
+    `GIF options: ${options.join(', ')}, none\n` +
+    `Which option best fits the user's mood or main topic? Answer "none" if no GIF fits. ` +
+    `Reply with exactly one option from the list and nothing else.`
+  const body = (think) =>
+    JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: prompt }],
+      stream: false,
+      keep_alive: '15m',
+      ...(think === false ? { think: false } : {}),
+      options: { num_ctx, temperature: 0, num_predict: 24 },
+    })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20000)
+  try {
+    // think:false keeps thinking models short; models without thinking may refuse the field, so retry without it.
+    let r = await fetch(`${BASE}/api/chat`, { method: 'POST', body: body(false), signal: controller.signal })
+    if (!r.ok) r = await fetch(`${BASE}/api/chat`, { method: 'POST', body: body(), signal: controller.signal })
+    if (!r.ok) return null
+    const answer = String((await r.json())?.message?.content || '')
+      .toLowerCase()
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+    if (/\bnone\b/.test(answer)) return 'none'
+    // Longest option first, so "sad-shocked" wins over "sad".
+    return [...options].sort((a, b) => b.length - a.length).find((o) => answer.includes(o.toLowerCase())) || null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function errorText(r) {
   try {
     const j = await r.json()

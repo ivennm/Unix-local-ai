@@ -12,6 +12,7 @@ export default function Sidebar({
   onSearch,
   onRename,
   onDelete,
+  gif,
 }) {
   const [recentsOpen, setRecentsOpen] = useState(true)
   const [editing, setEditing] = useState(null)
@@ -121,6 +122,8 @@ export default function Sidebar({
           ))}
         {recentsOpen && chats.length === 0 && <div className="recent-empty">No chats yet</div>}
       </div>
+
+      {gif}
 
       <button
         className={`nav-item settings ${view.name === 'settings' ? 'active' : ''}`}
