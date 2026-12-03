@@ -20,6 +20,7 @@ import {
   freeMedia,
   onMediaProgress,
   askReactionGif,
+  updateSettings,
 } from './ollama.js'
 import { THEMES } from './themes.js'
 import { useTheme, useGifPrefs, useThemeGifs, initThemeGifs, chooseReaction, gifRef } from './themeGifs.js'
@@ -46,6 +47,7 @@ import SearchModal from './SearchModal.jsx'
 import { ProjectsPage, ProjectPage } from './Projects.jsx'
 import Settings from './Settings.jsx'
 import { FolderIcon } from './Icons.jsx'
+import { MobileModeLock } from './MobileMode.jsx'
 
 const DEFAULT_CTX = 8192
 const load = (k, d) => {
@@ -97,6 +99,10 @@ export default function App() {
   const mediaJobRef = useRef(null)
   // Voice settings (Settings → Voice): Kokoro speaker id, speed, read replies automatically.
   const [voicePrefs, setVoicePrefs] = useState(() => load('unix.voice', { sid: 3, speed: 1, autoRead: false }))
+  // Mobile mode (src/MobileMode.jsx). Desktop: saved in the app's settings.json so it's back on after a
+  // restart (and the main process can serve phones). Browser preview: localStorage.
+  const [browserMobile, setBrowserMobile] = useState(() => load('unix.mobileMode', false))
+  const mobileMode = isDesktop ? !!appSettings?.mobileMode : browserMobile
   const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
@@ -322,7 +328,7 @@ export default function App() {
 
   // Send a message: continue the open chat, or start a new one (optionally inside a project).
   function send(text, projectForNew = null) {
-    if (status !== 'idle') return false
+    if (status !== 'idle' || mobileMode) return false
     if (!engineReady) {
       setError('The AI engine is not running yet.')
       return false
@@ -535,6 +541,23 @@ export default function App() {
     setView({ name: 'projects' })
   }
 
+  // Turning Mobile mode on pauses chat here: a reply or image still being made is stopped first.
+  async function setMobileMode(on) {
+    if (on && status === 'generating') {
+      if (!confirm('A reply is still being written. Stop it and turn on Mobile mode?')) return
+      if (mediaJobRef.current) stopMedia()
+      else abortRef.current?.abort()
+    }
+    if (!isDesktop) {
+      setBrowserMobile(on)
+      remember('unix.mobileMode', on)
+      return
+    }
+    setAppSettings((s) => ({ ...s, mobileMode: on }))
+    const next = await updateSettings({ mobileMode: on })
+    if (next) setAppSettings(next)
+  }
+
   const newChat = () => {
     setDraftProject(null)
     setView({ name: 'home' })
@@ -680,6 +703,8 @@ export default function App() {
         onAppSettings={setAppSettings}
         onModelsChanged={refreshModels}
         focus={view.focus}
+        mobileMode={mobileMode}
+        onMobileMode={setMobileMode}
       />
     )
   } else {
@@ -715,6 +740,9 @@ export default function App() {
     )
   }
 
+  // Mobile mode: everything except Settings shows the lock instead of chat.
+  if (mobileMode && view.name !== 'settings') content = <MobileModeLock onTurnOff={() => setMobileMode(false)} />
+
   return (
     <div className="shell">
       <Sidebar
@@ -728,6 +756,8 @@ export default function App() {
         onSearch={() => setSearchOpen(true)}
         onRename={renameChat}
         onDelete={removeChat}
+        mobileMode={mobileMode}
+        onMobileMode={setMobileMode}
         gif={
           gifPrefs.outchat && themeGifs.outchat.length > 0 ? (
             <OutchatGif key={theme} gifs={themeGifs.outchat} busy={status === 'generating'} />

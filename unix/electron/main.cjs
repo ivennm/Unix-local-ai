@@ -306,7 +306,8 @@ ipcMain.handle('setup:info', async () => ({
 
 ipcMain.handle('models:onDisk', (_e, dir) => listModelsOnDisk(String(dir)))
 
-const SETUP_KEYS = ['modelsDir', 'features', 'setupStage', 'setupDone']
+// mobileMode: this PC serves Unix to the owner's phone/Mac (chat on the PC itself is paused while on).
+const SETUP_KEYS = ['modelsDir', 'features', 'setupStage', 'setupDone', 'mobileMode']
 ipcMain.handle('settings:update', async (_e, patch) => {
   const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => SETUP_KEYS.includes(k)))
   const dirChanged = 'modelsDir' in clean && clean.modelsDir !== settings.modelsDir

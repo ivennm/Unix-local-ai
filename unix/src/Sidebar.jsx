@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BrandMark } from './ThemeArt.jsx'
+import { MobileModeSwitch } from './MobileMode.jsx'
 import { PlusIcon, SearchIcon, FolderIcon, GearIcon, SidebarIcon, ChevronIcon, TrashIcon, PencilIcon } from './Icons.jsx'
 
 export default function Sidebar({
@@ -13,6 +14,8 @@ export default function Sidebar({
   onSearch,
   onRename,
   onDelete,
+  mobileMode,
+  onMobileMode,
   gif,
 }) {
   const [recentsOpen, setRecentsOpen] = useState(true)
@@ -35,6 +38,7 @@ export default function Sidebar({
           <FolderIcon />
         </button>
         <div className="spacer" />
+        <MobileModeSwitch variant="icon" tip="right" on={mobileMode} onChange={onMobileMode} />
         <button className="icon-btn" title="Settings" onClick={() => onNav({ name: 'settings' })}>
           <GearIcon />
         </button>
@@ -128,6 +132,8 @@ export default function Sidebar({
       </div>
 
       {gif}
+
+      <MobileModeSwitch className="nav-item" on={mobileMode} onChange={onMobileMode} />
 
       <button
         className={`nav-item settings ${view.name === 'settings' ? 'active' : ''}`}

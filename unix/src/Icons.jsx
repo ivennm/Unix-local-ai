@@ -12,6 +12,12 @@ const base = {
 const I = (paths) => (props) => <svg {...base} {...props}>{paths}</svg>
 
 export const PlusIcon = I(<path d="M12 5v14M5 12h14" />)
+export const PhoneIcon = I(
+  <>
+    <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+    <path d="M11 18.5h2" />
+  </>
+)
 export const SearchIcon = I(
   <>
     <circle cx="11" cy="11" r="7" />

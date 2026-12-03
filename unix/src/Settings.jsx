@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isDesktop, getSettings, pickFolder, setChatsDir, setImagesDir, openFolder } from './storage.js'
 import { FolderIcon } from './Icons.jsx'
+import { MobileModeSwitch } from './MobileMode.jsx'
 import { MODELS, STATE_LABELS, capacity, fits } from './modelState.js'
 import {
   modelsInfo,
@@ -43,6 +44,8 @@ export default function Settings({
   onAppSettings,
   onModelsChanged,
   focus, // feature id or 'models': scroll there (from the picker's "Get it")
+  mobileMode,
+  onMobileMode,
 }) {
   const [s, setS] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -96,6 +99,15 @@ export default function Settings({
           Your name <span className="dim">(used in the greeting)</span>
           <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Name" />
         </label>
+      </section>
+
+      <section className="card settings-section">
+        <h3>Mobile mode</h3>
+        <MobileModeSwitch on={mobileMode} onChange={onMobileMode} tip="bottom" />
+        <p className="dim small">
+          Use Unix from your phone or MacBook Neo while this PC does the work. Chat on this PC is paused while
+          Mobile mode is on. It stays on when you restart Unix; closing Unix stops it.
+        </p>
       </section>
 
       <Appearance />
