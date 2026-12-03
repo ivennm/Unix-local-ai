@@ -22,6 +22,12 @@ protocol.registerSchemesAsPrivileged([
 // One app, one Ollama: a second launch just focuses the open window.
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
+// Same id as build.appId: Windows then ties the window to the installed shortcuts, so the taskbar
+// shows the Unix icon instead of Electron's.
+app.setAppUserModelId('local.unix.chat')
+// Window/taskbar icon: packaged → resources/icon.png (extraResources), from source → build/icon.png.
+const APP_ICON = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, '..', 'build', 'icon.png')
+
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULTS = () => ({
   chatsDir: path.join(app.getPath('documents'), 'Unix', 'Chats'),
@@ -675,6 +681,7 @@ function createWindow() {
     minHeight: 500,
     backgroundColor: '#1a1c21',
     title: 'Unix',
+    icon: APP_ICON,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
