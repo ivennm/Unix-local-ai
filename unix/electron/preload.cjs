@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('unixAPI', {
   ollamaUrl: urlArg ? urlArg.slice('--unix-ollama-url='.length) : 'http://127.0.0.1:11435',
   // Setup (first run)
   getAbout: () => ipcRenderer.invoke('app:about'),
+  setTheme: (t) => ipcRenderer.invoke('app:setTheme', t),
   // Updates
   updateStatus: () => ipcRenderer.invoke('update:status'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

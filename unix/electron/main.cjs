@@ -1,5 +1,5 @@
 // Electron shell for Unix: window + file-based storage in user-chosen folders.
-const { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, net } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, net, nativeTheme } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const os = require('node:os')
@@ -559,6 +559,14 @@ ipcMain.handle('update:download', () => updater.download())
 ipcMain.handle('update:install', () => updater.install())
 ipcMain.handle('update:releasesPage', () => {
   if (PUBLISH?.owner && PUBLISH?.repo) shell.openExternal(`https://github.com/${PUBLISH.owner}/${PUBLISH.repo}/releases`)
+})
+
+// Theme (Settings → Appearance): light/dark title bar and window background to match the page.
+ipcMain.handle('app:setTheme', (_e, t) => {
+  nativeTheme.themeSource = t?.dark === false ? 'light' : 'dark'
+  if (mainWindow && !mainWindow.isDestroyed() && /^#[0-9a-f]{6}$/i.test(t?.background || '')) {
+    mainWindow.setBackgroundColor(t.background)
+  }
 })
 
 ipcMain.handle('engine:status', () => engine.getStatus())

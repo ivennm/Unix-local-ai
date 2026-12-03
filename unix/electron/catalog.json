@@ -458,7 +458,7 @@
       "sizeGb": 0.1,
       "minVramGb": 0,
       "minRamGb": 4,
-      "verified": false,
+      "verified": true,
       "store": "voice",
       "note": "Natural English voices (US and UK). Pick the voice in Settings → Voice.",
       "license": "Apache 2.0",

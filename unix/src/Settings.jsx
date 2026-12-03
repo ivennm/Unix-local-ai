@@ -18,6 +18,7 @@ import {
 } from './ollama.js'
 import { shortName } from './Composer.jsx'
 import { VOICES, speak, stopSpeaking } from './speech.js'
+import { THEMES, applyTheme, savedTheme } from './themes.js'
 
 const SPACE_MARGIN_GB = 2
 const lower = (s) => String(s || '').toLowerCase()
@@ -95,6 +96,8 @@ export default function Settings({
           <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Name" />
         </label>
       </section>
+
+      <Appearance />
 
       <ThisPC hw={hw} onRescan={onRescan} />
 
@@ -320,6 +323,32 @@ function FolderRow({ label, hint, path, disabled, onChange }) {
         </button>
       </div>
     </div>
+  )
+}
+
+// Color theme picker.
+function Appearance() {
+  const [theme, setTheme] = useState(savedTheme)
+  return (
+    <section className="card settings-section">
+      <h3>Appearance</h3>
+      <div className="theme-grid">
+        {THEMES.map((t) => (
+          <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => setTheme(applyTheme(t.id))}>
+            <span className="theme-swatches">
+              {t.swatches.map((c) => (
+                <span key={c} style={{ background: c }} />
+              ))}
+            </span>
+            <span className="theme-name">
+              {t.name}
+              {theme === t.id && <span className="ok-text">✓</span>}
+            </span>
+            <span className="dim small">{t.description}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 
