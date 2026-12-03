@@ -18,7 +18,7 @@ import {
 } from './ollama.js'
 import { shortName } from './Composer.jsx'
 import { VOICES, speak, stopSpeaking } from './speech.js'
-import { THEMES, applyTheme, savedTheme } from './themes.js'
+import { THEMES, applyTheme, savedMode, useThemeState } from './themes.js'
 import { useGifPrefs, setGifPrefs, openThemeGifs } from './themeGifs.js'
 
 const SPACE_MARGIN_GB = 2
@@ -327,19 +327,36 @@ function FolderRow({ label, hint, path, disabled, onChange }) {
   )
 }
 
-// Color theme picker, and the theme's GIFs (theme-gifs/<theme>/{inchat,outchat}).
+// Color theme picker with a Light/Dark switch for the selected theme (each theme remembers its own mode),
+// and the theme's GIFs (theme-gifs/<theme>/{inchat,outchat}, shared by both modes).
 function Appearance() {
-  const [theme, setTheme] = useState(savedTheme)
+  const { theme, mode } = useThemeState()
   const gifs = useGifPrefs()
-  const themeName = THEMES.find((t) => t.id === theme)?.name
+  const current = THEMES.find((t) => t.id === theme)
+  const themeName = current?.name
   return (
     <section className="card settings-section">
       <h3>Appearance</h3>
+      <div className="theme-mode-row">
+        <div className="segmented" role="radiogroup" aria-label="Light or dark mode">
+          {[
+            ['light', '☀ Light'],
+            ['dark', '☾ Dark'],
+          ].map(([m, label]) => (
+            <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => applyTheme(theme, m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="dim small">
+          {themeName} is {current?.defaultMode} by default. Each theme remembers its own choice.
+        </span>
+      </div>
       <div className="theme-grid">
         {THEMES.map((t) => (
-          <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => setTheme(applyTheme(t.id))}>
+          <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => applyTheme(t.id)}>
             <span className="theme-swatches">
-              {t.swatches.map((c) => (
+              {t.modes[t.id === theme ? mode : savedMode(t.id)].swatches.map((c) => (
                 <span key={c} style={{ background: c }} />
               ))}
             </span>

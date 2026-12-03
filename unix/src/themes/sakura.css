@@ -1,0 +1,188 @@
+/* =====================================================================
+   Theme: Sakura. Soft, rounded "app icon" tiles with thin hand-drawn outlines
+   and a little lip under each tile.
+     light (default): blush pink paper, cream tiles, brown line art, sage + teal accents.
+     dark:            sakura at dusk — deep violet, hot-pink blossoms, moon-yellow glow.
+   Set with <html data-theme="sakura" data-mode="light|dark"> (see src/themes.js).
+   Decorations (blossom branch, brand blossom) are in src/ThemeArt.jsx.
+   ===================================================================== */
+:root[data-theme='sakura'][data-mode='light'] {
+  --ink: #8a6560; /* soft brown line art */
+  --bg: #f9e4e6;
+  --side: #f4d6d9;
+  --panel: #fff6f4;
+  --panel-2: #fcebea;
+  --hover: #f5d7da;
+  --border: #ecc5c9;
+  --text: #5a3f3b;
+  --dim: #977670;
+  --accent: #d9677d;
+  --ok: #3f8a6c;
+  --warn: #a8701f;
+  --bad: #c24658;
+  --ok-bg: #dcefe5;
+  --warn-bg: #f8e6c6;
+  --bad-bg: #f8d2d6;
+  --on-accent: #ffffff;
+  --code-bg: #fdf1ef;
+  --danger-edge: #e5a2ad;
+  --edge-strong: var(--ink);
+  --accent-soft: rgba(217, 103, 125, 0.13);
+  --user-bubble: #f7cbd2;
+  --overlay: rgba(249, 228, 230, 0.72);
+  --scrim: rgba(90, 63, 59, 0.28);
+  --log-bg: rgba(90, 63, 59, 0.06);
+  --shadow-sm: 0 3px 0 rgba(138, 101, 96, 0.16), 0 8px 24px rgba(217, 103, 125, 0.08);
+  --shadow-lg: 0 4px 0 rgba(138, 101, 96, 0.18), 0 14px 36px rgba(217, 103, 125, 0.14);
+  --shadow-xl: 0 5px 0 rgba(138, 101, 96, 0.2), 0 22px 56px rgba(217, 103, 125, 0.18);
+  --logo-2: #8cc3b0;
+  --c-lip: rgba(138, 101, 96, 0.18); /* the darker edge under each tile */
+  --c-selection: #f7cbd2;
+  --c-input: #fffaf8;
+  --c-picked: #fdeef0;
+  --c-scroll: #e7b9bf;
+  --c-scroll-hover: #d99ea7;
+  --c-topbar: rgba(255, 246, 244, 0.6);
+  --art-petal: #f7b9c6;
+  --art-petal-2: #ee8fa3;
+  --art-line: #8a6560;
+  --art-branch: #8a6560;
+  --art-leaf: #9fcdb9;
+  color-scheme: light;
+}
+
+:root[data-theme='sakura'][data-mode='dark'] {
+  --ink: #8a6cc4; /* lavender line art */
+  --bg: #2b1d45;
+  --side: #24183b;
+  --panel: #3a2759;
+  --panel-2: #432e66;
+  --hover: #4b3572;
+  --border: #5a4386;
+  --text: #f6eaff;
+  --dim: #bca7dc;
+  --accent: #ff8cc6;
+  --ok: #7fe0c0;
+  --warn: #ffd27a;
+  --bad: #ff7a93;
+  --ok-bg: #1f3d44;
+  --warn-bg: #4a3a34;
+  --bad-bg: #522245;
+  --on-accent: #2b1d45;
+  --code-bg: #22163a;
+  --danger-edge: #c45a8a;
+  --edge-strong: #b493ee;
+  --accent-soft: rgba(255, 140, 198, 0.14);
+  --user-bubble: #5c3c8c;
+  --overlay: rgba(43, 29, 69, 0.72);
+  --scrim: rgba(12, 5, 28, 0.55);
+  --log-bg: rgba(0, 0, 0, 0.22);
+  --shadow-sm: 0 3px 0 rgba(16, 8, 34, 0.45), 0 8px 24px rgba(255, 140, 198, 0.06);
+  --shadow-lg: 0 4px 0 rgba(16, 8, 34, 0.5), 0 14px 40px rgba(10, 4, 24, 0.5);
+  --shadow-xl: 0 5px 0 rgba(16, 8, 34, 0.5), 0 22px 60px rgba(10, 4, 24, 0.6);
+  --logo-2: #ffe9a8;
+  --c-lip: rgba(16, 8, 34, 0.45);
+  --c-selection: rgba(255, 140, 198, 0.4);
+  --c-input: #2f2050;
+  --c-picked: rgba(255, 140, 198, 0.1);
+  --c-scroll: #5a4386;
+  --c-scroll-hover: #7357a8;
+  --c-topbar: rgba(36, 24, 59, 0.6);
+  --art-petal: #ff9fd0;
+  --art-petal-2: #f06bb0;
+  --art-line: #6a3f9e;
+  --art-branch: #6e5bd6;
+  --art-leaf: #7fe0c0;
+  --art-moon: #fff3c4;
+  color-scheme: dark;
+}
+
+/* Segoe Print on Windows; Chalkboard SE on a Mac. */
+[data-theme='sakura'] { --font-display: 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive; }
+[data-theme='sakura'] ::selection { background: var(--c-selection); color: var(--text); }
+
+/* Tiles: thin line art, big rounded corners, a lip underneath */
+[data-theme='sakura'] .card,
+[data-theme='sakura'] .composer,
+[data-theme='sakura'] .model-pop,
+[data-theme='sakura'] .search-modal,
+[data-theme='sakura'] .loading-card,
+[data-theme='sakura'] .feature-card,
+[data-theme='sakura'] .folder-choice,
+[data-theme='sakura'] .dl-row,
+[data-theme='sakura'] .setup-pc,
+[data-theme='sakura'] .no-models,
+[data-theme='sakura'] .media-progress,
+[data-theme='sakura'] .update-box,
+[data-theme='sakura'] .confirm,
+[data-theme='sakura'] .md pre { border: 1.5px solid var(--ink); }
+[data-theme='sakura'] .card,
+[data-theme='sakura'] .feature-card,
+[data-theme='sakura'] .folder-choice,
+[data-theme='sakura'] .dl-row { border-radius: 20px; box-shadow: 0 3px 0 var(--c-lip); }
+[data-theme='sakura'] .composer { border-radius: 26px; }
+[data-theme='sakura'] .composer:focus-within { border-color: var(--accent); }
+[data-theme='sakura'] .model-pop,
+[data-theme='sakura'] .search-modal,
+[data-theme='sakura'] .loading-card { border-radius: 20px; }
+[data-theme='sakura'] .feature-card.on,
+[data-theme='sakura'] .folder-choice.on { border-color: var(--accent); background: var(--c-picked); }
+[data-theme='sakura'] .media-item { border: 1.5px solid var(--ink); border-radius: 18px; }
+
+/* Sidebar */
+[data-theme='sakura'] .sidebar { border-right: 1.5px solid var(--border); }
+[data-theme='sakura'] .nav-item,
+[data-theme='sakura'] .recent { border-radius: 14px; }
+[data-theme='sakura'] .nav-item.active,
+[data-theme='sakura'] .recent.active { background: var(--user-bubble); box-shadow: inset 0 0 0 1.5px var(--ink); }
+[data-theme='sakura'] .brand { font-family: var(--font-display); font-weight: 400; display: inline-flex; align-items: center; gap: 6px; }
+
+/* Top bar */
+[data-theme='sakura'] .topbar { border-bottom: 1.5px solid var(--border); background: var(--c-topbar); }
+[data-theme='sakura'] .home-topbar { background: none; border-bottom: none; }
+
+/* Messages */
+[data-theme='sakura'] .msg.user { border: 1.5px solid var(--ink); border-radius: 20px 20px 6px 20px; box-shadow: 0 2px 0 var(--c-lip); }
+
+/* Buttons and chips: rounded pills */
+[data-theme='sakura'] .primary,
+[data-theme='sakura'] .ghost,
+[data-theme='sakura'] .danger,
+[data-theme='sakura'] .chip,
+[data-theme='sakura'] .chip-select { border-radius: 999px; }
+[data-theme='sakura'] .primary { border: 1.5px solid var(--ink); box-shadow: 0 2px 0 var(--c-lip); }
+[data-theme='sakura'] .primary:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 var(--c-lip); }
+[data-theme='sakura'] .ghost { background: var(--panel); border: 1.5px solid var(--border); }
+[data-theme='sakura'] .ghost:hover:not(:disabled) { border-color: var(--ink); }
+[data-theme='sakura'] .send,
+[data-theme='sakura'] .mic { border-radius: 50%; border: 1.5px solid var(--ink); }
+[data-theme='sakura'] .get-it { border-radius: 999px; border-width: 1.5px; }
+[data-theme='sakura'] .pill { border: 1px solid var(--border); }
+[data-theme='sakura'] .tag { border-radius: 999px; border: 1px solid var(--ink); }
+
+/* Headings */
+[data-theme='sakura'] .page h3,
+[data-theme='sakura'] .settings-section h3 { font-family: var(--font-display); font-weight: 400; font-size: 17px; }
+
+/* Inputs */
+[data-theme='sakura'] .page input,
+[data-theme='sakura'] .project-side textarea,
+[data-theme='sakura'] .model-choice,
+[data-theme='sakura'] .feature-model select,
+[data-theme='sakura'] .voice-grid select { background: var(--c-input); border: 1.5px solid var(--border); border-radius: 12px; }
+[data-theme='sakura'] .page input:focus,
+[data-theme='sakura'] .project-side textarea:focus { border-color: var(--accent); }
+
+/* Progress bars */
+[data-theme='sakura'] .bar { height: 8px; border-radius: 999px; border: 1px solid var(--ink); background: var(--c-input); }
+
+/* Scrollbars */
+[data-theme='sakura'] ::-webkit-scrollbar { width: 12px; height: 12px; }
+[data-theme='sakura'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme='sakura'] ::-webkit-scrollbar-thumb { background: var(--c-scroll); border: 3px solid var(--bg); border-radius: 8px; }
+[data-theme='sakura'] ::-webkit-scrollbar-thumb:hover { background: var(--c-scroll-hover); }
+
+/* Dusk: a soft violet → pink glow behind the page, like the evening sky in the reference. */
+[data-theme='sakura'][data-mode='dark'] .main {
+  background: radial-gradient(120% 70% at 85% -10%, rgba(255, 140, 198, 0.12), transparent 60%), var(--bg);
+}

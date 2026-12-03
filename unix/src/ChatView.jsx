@@ -7,6 +7,9 @@ import { speak, stopSpeaking, onSpeechState } from './speech.js'
 import { SpeakerIcon, StopIcon } from './Icons.jsx'
 import { ReactionGif } from './GifViews.jsx'
 
+// How close to the bottom (px) still counts as "at the bottom" for auto-scroll.
+const FOLLOW_SLACK = 48
+
 // reactions: { theme, gifs } of the current theme, or null when in-chat GIFs are off.
 export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions }) {
   const bottomRef = useRef(null)
@@ -16,10 +19,28 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
   }, [])
   const last = chat.messages[chat.messages.length - 1]
 
-  // Follow the stream as it grows.
+  // Follow the reply as it streams in, but only while the reader is at the bottom: scrolling up stops
+  // following, scrolling back down to the bottom starts it again. Sending a message or opening a chat
+  // always jumps to the bottom.
+  const followRef = useRef(true)
+  const scroller = () => bottomRef.current?.closest('.chat-scroll')
+  const toBottom = () => {
+    const el = scroller()
+    if (el && followRef.current) el.scrollTop = el.scrollHeight // instant: smooth scrolling fights the reader
+  }
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [chat.messages.length, last?.content, last?.media?.length])
+    const el = scroller()
+    if (!el) return undefined
+    const onScroll = () => {
+      followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_SLACK
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [chat.id])
+  useEffect(() => {
+    followRef.current = true
+  }, [chat.id, chat.messages.length])
+  useEffect(toBottom, [chat.id, chat.messages.length, last?.content, last?.thinking, last?.media?.length])
 
   return (
     <div className="messages">
@@ -38,7 +59,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 m={m}
                 busy={generating && isLast}
                 progress={isLast ? mediaProgress : null}
-                onLoaded={() => isLast && bottomRef.current?.scrollIntoView({ block: 'end' })}
+                onLoaded={() => isLast && toBottom()}
               />
             ) : m.role === 'assistant' ? (
               <div className="md">
@@ -62,7 +83,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 {m.gif && reactions && m.gif.theme === reactions.theme && (
                   <ReactionGif
                     path={reactions.gifs.find((g) => g.file === m.gif.file)?.path}
-                    onLoad={() => isLast && bottomRef.current?.scrollIntoView({ block: 'end' })}
+                    onLoad={() => isLast && toBottom()}
                   />
                 )}
               </div>

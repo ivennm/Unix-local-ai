@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { mediaUrl } from './ollama.js'
 import { chooseOutchat, greetingGif, OUTCHAT_EVERY } from './themeGifs.js'
 
+// Dev browser preview serves GIFs over http (vite.config.js); the app reads them from disk.
+const gifSrc = (p) => (p.startsWith('/__theme-gifs/') ? p : mediaUrl(p))
+
 const filesKey = (gifs) => gifs.map((g) => g.file).join('|')
 
 // Sidebar, between the chats and Settings. Changes every 15 minutes; while a reply is being written
@@ -31,7 +34,7 @@ export function OutchatGif({ gifs, busy }) {
   if (!g) return null
   return (
     <div className="outchat-gif">
-      <img src={mediaUrl(g.path)} alt="" draggable={false} />
+      <img src={gifSrc(g.path)} alt="" draggable={false} />
     </div>
   )
 }
@@ -45,7 +48,7 @@ export function GreetingGif({ gifs }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   if (!g) return null
-  return <img className="greeting-gif" src={mediaUrl(g.path)} alt="" draggable={false} />
+  return <img className="greeting-gif" src={gifSrc(g.path)} alt="" draggable={false} />
 }
 
 // Under an assistant reply. Hidden if the file was removed.
@@ -53,6 +56,6 @@ export function ReactionGif({ path, onLoad }) {
   const [broken, setBroken] = useState(false)
   if (!path || broken) return null
   return (
-    <img className="reaction-gif" src={mediaUrl(path)} alt="" draggable={false} onLoad={onLoad} onError={() => setBroken(true)} />
+    <img className="reaction-gif" src={gifSrc(path)} alt="" draggable={false} onLoad={onLoad} onError={() => setBroken(true)} />
   )
 }

@@ -1,0 +1,179 @@
+/* =====================================================================
+   Theme: Night Sakura. Sumi-e ink painting: crisp edges, fine ink lines, a pink 桜 seal.
+     dark (default): night sky black, silver branches, white moon, vivid blossom pink.
+     light:          ink on rice paper, black moon, the same blossom pink.
+   Set with <html data-theme="sakura-night" data-mode="light|dark"> (see src/themes.js).
+   Decorations (moon + branch, 桜 seal) are in src/ThemeArt.jsx.
+   ===================================================================== */
+:root[data-theme='sakura-night'][data-mode='dark'] {
+  --ink: #e9e6ea; /* moonlight lines */
+  --bg: #0e0d0f;
+  --side: #0a090b;
+  --panel: #18161a;
+  --panel-2: #1f1c21;
+  --hover: #252128;
+  --border: #2f2a33;
+  --text: #eeeaee;
+  --dim: #9a939c;
+  --accent: #ec4f9a;
+  --ok: #7cc79a;
+  --warn: #e3b45c;
+  --bad: #ff6b7f;
+  --ok-bg: #16281e;
+  --warn-bg: #2e2514;
+  --bad-bg: #331620;
+  --on-accent: #ffffff;
+  --code-bg: #070607;
+  --danger-edge: #6b2236;
+  --edge-strong: #5a5260;
+  --accent-soft: rgba(236, 79, 154, 0.14);
+  --user-bubble: #23171f;
+  --overlay: rgba(14, 13, 15, 0.7);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --log-bg: rgba(255, 255, 255, 0.04);
+  --shadow-sm: 0 4px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 20px 60px rgba(0, 0, 0, 0.7);
+  --logo-2: #f4f1ea;
+  --c-seal: #e0559b;
+  --c-selection: rgba(236, 79, 154, 0.38);
+  --c-input: #0e0d0f;
+  --c-scroll: #2f2a33;
+  --c-scroll-hover: #4a4350;
+  --art-petal: #f0609f;
+  --art-petal-2: #c93a7c;
+  --art-line: #8c2f5e;
+  --art-branch: #c9c4cb;
+  --art-moon: #f4f1ea;
+  --art-moon-edge: #ffffff;
+  --art-cloud: #5f5a62;
+  --art-cloud-2: #8a858d;
+  color-scheme: dark;
+}
+
+:root[data-theme='sakura-night'][data-mode='light'] {
+  --ink: #151315;
+  --bg: #f3f1ee;
+  --side: #e9e6e1;
+  --panel: #fbfaf8;
+  --panel-2: #efece7;
+  --hover: #e4e0da;
+  --border: #d3cec7;
+  --text: #1a1719;
+  --dim: #6e6870;
+  --accent: #d63b86;
+  --ok: #2e7d4f;
+  --warn: #9a6512;
+  --bad: #c42c48;
+  --ok-bg: #dcefe3;
+  --warn-bg: #f5e8cf;
+  --bad-bg: #f7dbe1;
+  --on-accent: #ffffff;
+  --code-bg: #f7f5f2;
+  --danger-edge: #e3a2b5;
+  --edge-strong: #151315;
+  --accent-soft: rgba(214, 59, 134, 0.1);
+  --user-bubble: #f6e1ea;
+  --overlay: rgba(243, 241, 238, 0.72);
+  --scrim: rgba(21, 19, 21, 0.3);
+  --log-bg: rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 4px 20px rgba(21, 19, 21, 0.07);
+  --shadow-lg: 0 12px 36px rgba(21, 19, 21, 0.14);
+  --shadow-xl: 0 20px 56px rgba(21, 19, 21, 0.2);
+  --logo-2: #151315;
+  --c-seal: #d63b86;
+  --c-selection: rgba(214, 59, 134, 0.22);
+  --c-input: #ffffff;
+  --c-scroll: #cfc9c1;
+  --c-scroll-hover: #aaa39a;
+  --art-petal: #ee5f9f;
+  --art-petal-2: #c93a7c;
+  --art-line: #8c2f5e;
+  --art-branch: #151315;
+  --art-moon: #151315;
+  --art-moon-edge: #151315;
+  --art-cloud: #f3f1ee;
+  --art-cloud-2: #bdb7b0;
+  color-scheme: light;
+}
+
+/* Mincho (brush-like serif): Yu Mincho on Windows, Hiragino Mincho on a Mac. */
+[data-theme='sakura-night'] { --font-display: 'Yu Mincho', 'YuMincho', 'Hiragino Mincho ProN', 'Noto Serif JP', Georgia, serif; }
+[data-theme='sakura-night'] ::selection { background: var(--c-selection); color: var(--text); }
+
+/* Crisp edges, fine lines */
+[data-theme='sakura-night'] .card,
+[data-theme='sakura-night'] .feature-card,
+[data-theme='sakura-night'] .folder-choice,
+[data-theme='sakura-night'] .dl-row,
+[data-theme='sakura-night'] .setup-pc,
+[data-theme='sakura-night'] .no-models,
+[data-theme='sakura-night'] .media-progress,
+[data-theme='sakura-night'] .update-box,
+[data-theme='sakura-night'] .confirm,
+[data-theme='sakura-night'] .loading-card,
+[data-theme='sakura-night'] .model-pop,
+[data-theme='sakura-night'] .search-modal { border-radius: 6px; }
+[data-theme='sakura-night'] .composer { border-radius: 8px; }
+[data-theme='sakura-night'] .composer:focus-within { border-color: var(--accent); }
+[data-theme='sakura-night'] .md pre { border-radius: 4px; }
+[data-theme='sakura-night'] .media-item { border-radius: 4px; }
+[data-theme='sakura-night'] .feature-card.on,
+[data-theme='sakura-night'] .folder-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Sidebar: the active item gets a pink brush stroke on its left edge */
+[data-theme='sakura-night'] .nav-item,
+[data-theme='sakura-night'] .recent { border-radius: 4px; }
+[data-theme='sakura-night'] .nav-item.active,
+[data-theme='sakura-night'] .recent.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+[data-theme='sakura-night'] .brand {
+  font-family: var(--font-display); font-weight: 600; letter-spacing: 1.5px;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+
+/* Messages */
+[data-theme='sakura-night'] .msg.user { border-radius: 4px; border-left: 3px solid var(--accent); }
+[data-theme='sakura-night'] .md :not(pre) > code { border-radius: 2px; }
+
+/* Buttons */
+[data-theme='sakura-night'] .primary,
+[data-theme='sakura-night'] .ghost,
+[data-theme='sakura-night'] .danger,
+[data-theme='sakura-night'] .chip,
+[data-theme='sakura-night'] .chip-select,
+[data-theme='sakura-night'] .get-it { border-radius: 4px; }
+[data-theme='sakura-night'] .primary { letter-spacing: 0.3px; }
+[data-theme='sakura-night'] .send,
+[data-theme='sakura-night'] .mic { border-radius: 4px; }
+[data-theme='sakura-night'] .pill,
+[data-theme='sakura-night'] .tag { border-radius: 3px; }
+
+/* Headings in Mincho */
+[data-theme='sakura-night'] .greet { font-weight: 500; letter-spacing: 0.5px; }
+[data-theme='sakura-night'] .page h1,
+[data-theme='sakura-night'] .setup-box h1 { font-weight: 500; }
+[data-theme='sakura-night'] .page h3,
+[data-theme='sakura-night'] .settings-section h3 { font-family: var(--font-display); font-weight: 600; font-size: 16px; letter-spacing: 0.5px; }
+
+/* Inputs */
+[data-theme='sakura-night'] .page input,
+[data-theme='sakura-night'] .project-side textarea,
+[data-theme='sakura-night'] .model-choice,
+[data-theme='sakura-night'] .feature-model select,
+[data-theme='sakura-night'] .voice-grid select { background: var(--c-input); border-radius: 4px; }
+
+/* Progress bars: a thin ink line */
+[data-theme='sakura-night'] .bar { height: 4px; border-radius: 0; }
+
+/* Scrollbars */
+[data-theme='sakura-night'] ::-webkit-scrollbar { width: 10px; height: 10px; }
+[data-theme='sakura-night'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme='sakura-night'] ::-webkit-scrollbar-thumb { background: var(--c-scroll); border: 3px solid var(--bg); border-radius: 2px; }
+[data-theme='sakura-night'] ::-webkit-scrollbar-thumb:hover { background: var(--c-scroll-hover); }
+
+/* The logo diamond becomes a moon. */
+[data-theme='sakura-night'] .logo {
+  transform: none; border-radius: 50%; width: 26px; height: 26px;
+  background: var(--art-moon); box-shadow: 0 0 18px rgba(244, 241, 234, 0.18);
+}
+[data-theme='sakura-night'][data-mode='light'] .logo { box-shadow: none; }

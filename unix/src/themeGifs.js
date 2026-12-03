@@ -119,14 +119,17 @@ export function prepareGifs(list) {
 
 // The current theme's GIFs; reloaded when the theme changes and when the window regains focus
 // (so GIFs the user just dropped into the folder show up).
+// In the plain-browser dev preview (no Electron), the Vite dev server lists build/theme-gifs instead.
+const devListGifs = (theme) => fetch(`/__theme-gifs/list?id=${encodeURIComponent(theme)}`).then((r) => (r.ok ? r.json() : null))
+const listGifs = api?.listThemeGifs ? (theme) => api.listThemeGifs(theme) : import.meta.env.DEV ? devListGifs : null
+
 export function useThemeGifs(theme, refresh = 0) {
   const [gifs, setGifs] = useState({ inchat: [], outchat: [] })
   useEffect(() => {
-    if (!api?.listThemeGifs) return undefined
+    if (!listGifs) return undefined
     let alive = true
     const load = () =>
-      api
-        .listThemeGifs(theme)
+      listGifs(theme)
         .then((r) => alive && setGifs({ dir: r?.dir, inchat: prepareGifs(r?.inchat), outchat: prepareGifs(r?.outchat) }))
         .catch(() => {})
     load()

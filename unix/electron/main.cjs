@@ -115,11 +115,19 @@ async function writeJson(file, data) {
   await fs.rename(tmp, file)
 }
 
+// Working on the interface from a Mac (`npm run app:dev`): setup downloads Windows engines, so it is
+// skipped and the app uses the Mac's own Ollama (see ollama-process.cjs). Never true in the Windows app.
+const DEV_NOT_WINDOWS = !app.isPackaged && process.platform !== 'win32'
+
 async function loadSettings() {
   settings = { ...DEFAULTS(), ...(await readJson(SETTINGS_FILE, {})) }
+  if (DEV_NOT_WINDOWS) {
+    settings.setupDone = true
+    delete settings.setupStage
+  }
   // Setup was finished but Unix's own Ollama is gone (e.g. uninstalled and reinstalled):
   // reopen setup at the Download step, which fetches it again and re-checks the models.
-  if (settings.setupDone && !runtimeStatus(app.getPath('userData')).installed && settings.features && settings.modelsDir) {
+  if (!DEV_NOT_WINDOWS && settings.setupDone && !runtimeStatus(app.getPath('userData')).installed && settings.features && settings.modelsDir) {
     settings.setupDone = false
     settings.setupStage = 'download'
     await writeJson(SETTINGS_FILE, settings)

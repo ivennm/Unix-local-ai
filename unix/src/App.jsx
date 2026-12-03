@@ -24,6 +24,7 @@ import {
 import { THEMES } from './themes.js'
 import { useTheme, useGifPrefs, useThemeGifs, initThemeGifs, chooseReaction, gifRef } from './themeGifs.js'
 import { OutchatGif, GreetingGif } from './GifViews.jsx'
+import { HomeArt } from './ThemeArt.jsx'
 import { featureStates, modelSettings } from './modelState.js'
 import { speak } from './speech.js'
 import {
@@ -68,6 +69,9 @@ export default function App() {
   const [appSettings, setAppSettings] = useState(null)
   const [pulls, setPulls] = useState({ jobs: {}, pending: [] })
   const [model, setModel] = useState(() => load('unix.model', null))
+  // Which feature the model was picked for: Coding and General chat can share one model, and each
+  // has its own instructions. null = whichever feature uses the model first (e.g. "Other installed models").
+  const [featureId, setFeatureId] = useState(() => load('unix.feature', null))
   const [chats, setChats] = useState({}) // id -> chat
   const [projects, setProjects] = useState([])
   const [view, setView] = useState({ name: 'home' })
@@ -133,7 +137,18 @@ export default function App() {
     .filter(([, j]) => j.state === 'done')
     .map(([m]) => m)
     .join('|')
-  const slot = model ? modelSettings(model, states) : null
+  // The feature in use. Older saves (and "Other installed models") have none: then prefer a feature the
+  // user picked in setup/Settings that runs this model, so General chat isn't shown as Coding.
+  const activeFeature = useMemo(() => {
+    if (featureId || !model) return featureId
+    const picked = appSettings?.features || {}
+    const lower = String(model).toLowerCase()
+    return (
+      states.find((s) => s.installedEntry && s.installedEntry.model.toLowerCase() === lower && picked[s.feature.id] === s.installedEntry.id)
+        ?.feature.id || null
+    )
+  }, [featureId, model, states, appSettings])
+  const slot = model ? modelSettings(model, states, activeFeature) : null
   const isMedia = slot?.feature?.runtime === 'comfyui'
   const sttReady = states.some((s) => s.feature.id === 'stt' && s.state === 'installed')
   const ttsReady = states.some((s) => s.feature.id === 'tts' && s.state === 'installed')
@@ -152,7 +167,8 @@ export default function App() {
 
   useEffect(() => {
     remember('unix.model', model)
-  }, [model])
+    remember('unix.feature', featureId)
+  }, [model, featureId])
   useEffect(() => {
     remember('unix.sidebar', collapsed)
   }, [collapsed])
@@ -204,9 +220,17 @@ export default function App() {
   // else any installed model, else nothing (the home screen then points to Settings → Models).
   useEffect(() => {
     if (!modelsLoaded || (model && installedNames.has(model))) return
-    const next = states.find((s) => s.state === 'installed')?.installedEntry.model || installed[0]?.name || null
-    if (next !== model) setModel(next)
-  }, [model, modelsLoaded, states, installed, installedNames])
+    // Prefer a feature the user picked in setup/Settings: an unpicked one can also show as installed
+    // when it shares a model with a picked one (Coding falls back to General chat's Gemma 4).
+    const picked = appSettings?.features || {}
+    const ready = states.filter((s) => s.state === 'installed')
+    const first = ready.find((s) => picked[s.feature.id] === s.installedEntry.id) || ready[0]
+    const next = first?.installedEntry.model || installed[0]?.name || null
+    if (next !== model) {
+      setModel(next)
+      setFeatureId(first ? first.feature.id : null)
+    }
+  }, [model, modelsLoaded, states, installed, installedNames, appSettings])
 
   // The Ollama engine starts with the app; follow its status.
   useEffect(() => {
@@ -251,12 +275,17 @@ export default function App() {
   }, [model, status, engineReady])
 
   // On switch: free VRAM held by other models, then load the new one (only one big model fits in 16 GB).
-  async function switchModel(next) {
-    if (next === model || status !== 'idle') return
+  //   nextFeature: the feature it was picked for (null for "Other installed models").
+  async function switchModel(next, nextFeature = null) {
+    if (status !== 'idle') return
+    // Same model, other feature (e.g. Coding → General chat on Gemma 4): already loaded, only the
+    // instructions change.
+    if (next === model) return setFeatureId(nextFeature ?? activeFeature)
     setModel(next)
+    setFeatureId(nextFeature)
     setError('')
     if (!installedNames.has(next)) return
-    const nextInfo = modelSettings(next, states)
+    const nextInfo = modelSettings(next, states, nextFeature)
     const nextIsMedia = nextInfo?.feature?.runtime === 'comfyui'
     setStatus('loading')
     setLoadingInfo(
@@ -277,7 +306,7 @@ export default function App() {
       await freeMedia() // ComfyUI keeps its model in VRAM otherwise
       const loaded = await listLoaded()
       await Promise.all(loaded.filter((m) => m.name !== next).map((m) => unloadModel(m.name)))
-      const s = modelSettings(next, states)
+      const s = modelSettings(next, states, nextFeature)
       await preloadModel(next, s?.num_ctx ?? DEFAULT_CTX)
     } catch (e) {
       setError(String(e.message || e))
@@ -542,6 +571,7 @@ export default function App() {
     status,
     onStop: () => (mediaJobRef.current ? stopMedia() : abortRef.current?.abort()),
     model,
+    featureId: activeFeature,
     onModel: switchModel,
     installed,
     features: states,
@@ -655,6 +685,7 @@ export default function App() {
   } else {
     content = (
       <>
+        <HomeArt />
         <div className="topbar home-topbar">{pills}</div>
         <div className="home">
           {gifPrefs.inchat && themeGifs.inchat.length > 0 && <GreetingGif gifs={themeGifs.inchat} />}

@@ -18,16 +18,29 @@ const run = (file, args) =>
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// The app ships for Windows. On a Mac (only used for `npm run app:dev` while working on the interface)
+// the same engine runs with the Mac's own Ollama and Mac process tools.
+const IS_WIN = process.platform === 'win32'
+
 async function isOllamaPid(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false
+  if (!IS_WIN) return /ollama/i.test(await run('ps', ['-p', String(pid), '-o', 'comm=']))
   const out = await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])
   return /"ollama\.exe"/i.test(out)
 }
 
-const killTree = (pid) => run('taskkill', ['/PID', String(pid), '/T', '/F'])
+// Kill the process and its children (the runners holding the model).
+async function killTree(pid) {
+  if (IS_WIN) return run('taskkill', ['/PID', String(pid), '/T', '/F'])
+  await run('pkill', ['-KILL', '-P', String(pid)])
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {}
+}
 
-// PID of whatever is listening on our port, from `netstat -ano`.
+// PID of whatever is listening on our port, from `netstat -ano` (Windows) or `lsof` (Mac).
 async function pidOnPort() {
+  if (!IS_WIN) return Number((await run('lsof', ['-nP', `-iTCP:${PORT}`, '-sTCP:LISTEN', '-t'])).trim().split('\n')[0]) || null
   const out = await run('netstat', ['-ano', '-p', 'tcp'])
   for (const line of out.split(/\r?\n/)) {
     const cols = line.trim().split(/\s+/)
@@ -47,6 +60,10 @@ async function ping() {
 
 // Our own downloaded copy first (added in a later phase), then a normal Ollama install.
 function findOllamaExe(userData) {
+  if (!IS_WIN) {
+    const mac = ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', '/Applications/Ollama.app/Contents/Resources/ollama']
+    return mac.find((p) => fs.existsSync(p)) || null
+  }
   const candidates = [
     path.join(userData, 'runtime', 'ollama', 'ollama.exe'),
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe'),
@@ -98,7 +115,9 @@ function createEngine({ userData, getModelsDir, onStatus }) {
     if (!exe) {
       set({
         state: 'error',
-        error: 'Ollama was not found on this PC. Install it from ollama.com for now; a later version of Unix downloads its own copy.',
+        error: IS_WIN
+          ? 'Ollama was not found on this PC. Install it from ollama.com for now; a later version of Unix downloads its own copy.'
+          : 'Ollama was not found on this Mac. Install it with `brew install ollama` or from ollama.com.',
       })
       return
     }
@@ -182,7 +201,11 @@ function createEngine({ userData, getModelsDir, onStatus }) {
   function killSync() {
     if (!child?.pid) return
     try {
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      if (IS_WIN) execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      else {
+        execFileSync('pkill', ['-KILL', '-P', String(child.pid)], { stdio: 'ignore' })
+        process.kill(child.pid, 'SIGKILL')
+      }
     } catch {}
     fs.rmSync(pidFile, { force: true })
   }

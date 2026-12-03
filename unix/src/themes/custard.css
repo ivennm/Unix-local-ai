@@ -1,0 +1,164 @@
+/* =====================================================================
+   Theme: Custard ("Cute Pompompurin"). Chunky hand-drawn ink outlines.
+     light (default): cream paper, dusty denim blue, butter yellow, sage, coral.
+     dark:            cocoa "night kitchen", butter-yellow accent, cream outlines.
+   Set with <html data-theme="custard" data-mode="light|dark"> (see src/themes.js).
+   The shape rules below are shared by both modes; only the variables change.
+   ===================================================================== */
+:root[data-theme='custard'][data-mode='light'] {
+  --ink: #2f2925;
+  --bg: #efe8dc;
+  --side: #e4dac8;
+  --panel: #faf5ec;
+  --panel-2: #f1e9da;
+  --hover: #e9dfcd;
+  --border: #d4c7b2;
+  --text: #2f2925;
+  --dim: #7a6c60;
+  --accent: #5b7fae;
+  --ok: #5c8a40;
+  --warn: #9c6d16;
+  --bad: #c24f58;
+  --ok-bg: #dfead0;
+  --warn-bg: #f6e2a4;
+  --bad-bg: #f5d4d0;
+  --on-accent: #fffaf1;
+  --code-bg: #f3ecdf;
+  --danger-edge: #c24f58;
+  --edge-strong: var(--ink);
+  --accent-soft: rgba(91, 127, 174, 0.16);
+  --user-bubble: #f7dc93;
+  --overlay: rgba(239, 232, 220, 0.72);
+  --scrim: rgba(47, 41, 37, 0.3);
+  --log-bg: rgba(47, 41, 37, 0.06);
+  --shadow-sm: 3px 3px 0 rgba(47, 41, 37, 0.85);
+  --shadow-lg: 4px 4px 0 rgba(47, 41, 37, 0.85);
+  --shadow-xl: 5px 5px 0 rgba(47, 41, 37, 0.85);
+  --logo-2: #f2cf6b;
+  /* Theme-only extras */
+  --c-selection: #f7dc93;
+  --c-topbar: #dbe3ec;
+  --c-input: #fffdf8;
+  --c-picked: #eef2f6; /* selected feature/folder card */
+  --c-scroll: #cdbfa8;
+  --c-scroll-hover: #b6a68d;
+  color-scheme: light;
+}
+
+:root[data-theme='custard'][data-mode='dark'] {
+  --ink: #e6d6ba;
+  --bg: #2a231e;
+  --side: #231d19;
+  --panel: #352c26;
+  --panel-2: #3e342c;
+  --hover: #463b32;
+  --border: #5a4b3e;
+  --text: #f3e9d8;
+  --dim: #b5a58f;
+  --accent: #f2cf6b;
+  --ok: #a3cc7f;
+  --warn: #f0b860;
+  --bad: #ec8a86;
+  --ok-bg: #33402a;
+  --warn-bg: #4d3d1f;
+  --bad-bg: #4d2c2a;
+  --on-accent: #2a231e;
+  --code-bg: #241e1a;
+  --danger-edge: #ec8a86;
+  --edge-strong: var(--ink);
+  --accent-soft: rgba(242, 207, 107, 0.14);
+  --user-bubble: #3b4c63; /* denim */
+  --overlay: rgba(42, 35, 30, 0.72);
+  --scrim: rgba(10, 8, 6, 0.5);
+  --log-bg: rgba(0, 0, 0, 0.22);
+  --shadow-sm: 3px 3px 0 rgba(10, 7, 5, 0.75);
+  --shadow-lg: 4px 4px 0 rgba(10, 7, 5, 0.75);
+  --shadow-xl: 5px 5px 0 rgba(10, 7, 5, 0.75);
+  --logo-2: #8eaed6;
+  --c-selection: rgba(242, 207, 107, 0.4);
+  --c-topbar: #30282a;
+  --c-input: #2a231e;
+  --c-picked: rgba(242, 207, 107, 0.1);
+  --c-scroll: #5e4f42;
+  --c-scroll-hover: #776453;
+  color-scheme: dark;
+}
+
+/* Segoe Print is Windows-only; Chalkboard SE / Marker Felt are the closest on a Mac. */
+[data-theme='custard'] { --font-display: 'Segoe Print', 'Chalkboard SE', 'Marker Felt', 'Comic Sans MS', cursive; }
+[data-theme='custard'] ::selection { background: var(--c-selection); color: var(--text); }
+
+/* Ink outlines on every card-like surface */
+[data-theme='custard'] .card,
+[data-theme='custard'] .composer,
+[data-theme='custard'] .model-pop,
+[data-theme='custard'] .search-modal,
+[data-theme='custard'] .loading-card,
+[data-theme='custard'] .feature-card,
+[data-theme='custard'] .folder-choice,
+[data-theme='custard'] .dl-row,
+[data-theme='custard'] .setup-pc,
+[data-theme='custard'] .no-models,
+[data-theme='custard'] .media-progress,
+[data-theme='custard'] .update-box,
+[data-theme='custard'] .confirm,
+[data-theme='custard'] .md pre,
+[data-theme='custard'] .media-item { border: 2px solid var(--ink); }
+[data-theme='custard'] .card { border-radius: 18px; }
+[data-theme='custard'] .composer { border-radius: 24px; }
+[data-theme='custard'] .composer:focus-within { border-color: var(--accent); }
+[data-theme='custard'] .feature-card.on,
+[data-theme='custard'] .folder-choice.on { border-color: var(--accent); background: var(--c-picked); }
+
+/* Sidebar */
+[data-theme='custard'] .sidebar { border-right: 2px solid var(--ink); }
+[data-theme='custard'] .nav-item.active,
+[data-theme='custard'] .recent.active { background: var(--user-bubble); box-shadow: inset 0 0 0 2px var(--ink); }
+[data-theme='custard'] .brand { font-family: var(--font-display); font-weight: 400; }
+
+/* Top bar */
+[data-theme='custard'] .topbar { border-bottom: 2px solid var(--ink); background: var(--c-topbar); }
+[data-theme='custard'] .home-topbar { background: none; border-bottom: none; }
+
+/* Messages */
+[data-theme='custard'] .msg.user { border: 2px solid var(--ink); border-radius: 18px 18px 4px 18px; }
+
+/* Buttons and chips */
+[data-theme='custard'] .primary,
+[data-theme='custard'] .ghost,
+[data-theme='custard'] .send,
+[data-theme='custard'] .mic,
+[data-theme='custard'] .chip,
+[data-theme='custard'] .chip-select { border: 2px solid var(--ink); border-radius: 12px; }
+[data-theme='custard'] .primary { box-shadow: 2px 2px 0 var(--ink); }
+[data-theme='custard'] .primary:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+[data-theme='custard'] .ghost { background: var(--panel); }
+[data-theme='custard'] .danger { border-width: 2px; border-radius: 12px; }
+[data-theme='custard'] .get-it { border-width: 2px; border-radius: 10px; }
+[data-theme='custard'] .pill { border: 1.5px solid var(--ink); }
+[data-theme='custard'] .tag { border: 1.5px solid var(--ink); background: var(--warn-bg); }
+[data-theme='custard'] .mic.recording { border-color: var(--ink); }
+
+/* Headings in the hand-drawn font */
+[data-theme='custard'] .greet,
+[data-theme='custard'] .page h1,
+[data-theme='custard'] .setup-box h1 { letter-spacing: 0.2px; }
+[data-theme='custard'] .page h3,
+[data-theme='custard'] .settings-section h3 { font-family: var(--font-display); font-weight: 400; font-size: 17px; }
+
+/* Inputs */
+[data-theme='custard'] .page input,
+[data-theme='custard'] .project-side textarea,
+[data-theme='custard'] .model-choice,
+[data-theme='custard'] .feature-model select,
+[data-theme='custard'] .voice-grid select { background: var(--c-input); border: 2px solid var(--ink); border-radius: 10px; }
+[data-theme='custard'] .folder-path { background: var(--panel-2); border: 1.5px solid var(--border); }
+
+/* Progress bars */
+[data-theme='custard'] .bar { height: 8px; border-radius: 6px; border: 1.5px solid var(--ink); background: var(--c-input); }
+
+/* Scrollbars that fit the paper */
+[data-theme='custard'] ::-webkit-scrollbar { width: 12px; height: 12px; }
+[data-theme='custard'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme='custard'] ::-webkit-scrollbar-thumb { background: var(--c-scroll); border: 3px solid var(--bg); border-radius: 8px; }
+[data-theme='custard'] ::-webkit-scrollbar-thumb:hover { background: var(--c-scroll-hover); }

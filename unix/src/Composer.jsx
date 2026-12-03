@@ -13,7 +13,8 @@ export default function Composer({
   onSend,
   onStop,
   model,
-  onModel,
+  featureId, // the feature the model was picked for (several features can share one model)
+  onModel, // (modelName, featureId | null)
   installed,
   features, // per-feature states from modelState.js
   modelsLoaded, // false until the engine has listed its models
@@ -144,6 +145,7 @@ export default function Composer({
           <div className="composer-right">
             <ModelMenu
               model={model}
+              featureId={featureId}
               features={features}
               installed={installed}
               loading={!modelsLoaded}
@@ -192,7 +194,7 @@ const STATE_TEXT = {
 }
 
 // Model picker: every feature with its state. Installed ones can be picked; missing ones link to Settings.
-function ModelMenu({ model, features, installed, loading, busy, onModel, onGetModel }) {
+function ModelMenu({ model, featureId, features, installed, loading, busy, onModel, onGetModel }) {
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState({ up: true, max: 400 })
   const ref = useRef(null)
@@ -226,7 +228,9 @@ function ModelMenu({ model, features, installed, loading, busy, onModel, onGetMo
   }, [open])
 
   const lower = (s) => String(s || '').toLowerCase()
-  const current = features.find((s) => s.installedEntry && lower(s.installedEntry.model) === lower(model))
+  const uses = (s) => s.installedEntry && lower(s.installedEntry.model) === lower(model)
+  // Prefer the feature the user picked: Coding and General chat can both be on the same model.
+  const current = features.find((s) => s.feature.id === featureId && uses(s)) || features.find(uses)
   // Installed models that no feature is using (e.g. ones pulled by hand, or a feature's previous model).
   const others = installed.filter((m) => !features.some((s) => lower(s.installedEntry?.model) === lower(m.name)))
   const label = loading
@@ -237,9 +241,9 @@ function ModelMenu({ model, features, installed, loading, busy, onModel, onGetMo
       ? shortName(model)
       : 'No model installed'
 
-  const pick = (name) => {
+  const pick = (name, feature = null) => {
     setOpen(false)
-    onModel(name)
+    onModel(name, feature)
   }
   const getIt = (id) => {
     setOpen(false)
@@ -264,7 +268,7 @@ function ModelMenu({ model, features, installed, loading, busy, onModel, onGetMo
             const active = current?.feature.id === f.id
             if (s.state === 'installed') {
               return (
-                <button key={f.id} className={`model-row ${active ? 'active' : ''}`} onClick={() => pick(s.installedEntry.model)}>
+                <button key={f.id} className={`model-row ${active ? 'active' : ''}`} onClick={() => pick(s.installedEntry.model, f.id)}>
                   <span className="model-row-label">{f.label}</span>
                   <span className="model-row-sub">{s.installedEntry.name}</span>
                   {active && <span className="model-row-check">✓</span>}

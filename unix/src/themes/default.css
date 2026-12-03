@@ -1,0 +1,35 @@
+/* =====================================================================
+   Theme: Default. Dark mode is the plain :root in styles.css; this is its light mode:
+   cool off-white and grey with the same blue accent (a shade deeper, for contrast on white).
+   ===================================================================== */
+:root[data-theme='default'][data-mode='light'] {
+  --bg: #f6f7f9;
+  --side: #eceef2;
+  --panel: #ffffff;
+  --panel-2: #f0f2f5;
+  --hover: #e5e8ed;
+  --border: #d9dde4;
+  --text: #1b1d22;
+  --dim: #5f6675;
+  --accent: #3d6bdc;
+  --ok: #23864f;
+  --warn: #a2660a;
+  --bad: #c93844;
+  --ok-bg: #dcf1e5;
+  --warn-bg: #f8ecd2;
+  --bad-bg: #f9dde0;
+  --on-accent: #ffffff;
+  --code-bg: #f3f4f7;
+  --danger-edge: #ecb3b9;
+  --edge-strong: #b4bbc7;
+  --accent-soft: rgba(61, 107, 220, 0.1);
+  --user-bubble: #e8edf6;
+  --overlay: rgba(246, 247, 249, 0.7);
+  --scrim: rgba(20, 22, 28, 0.28);
+  --log-bg: rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 4px 20px rgba(30, 40, 60, 0.07);
+  --shadow-lg: 0 12px 36px rgba(30, 40, 60, 0.14);
+  --shadow-xl: 0 20px 56px rgba(30, 40, 60, 0.18);
+  --logo-2: #8a6cf0;
+  color-scheme: light;
+}

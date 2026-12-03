@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { BrandMark } from './ThemeArt.jsx'
 import { PlusIcon, SearchIcon, FolderIcon, GearIcon, SidebarIcon, ChevronIcon, TrashIcon, PencilIcon } from './Icons.jsx'
 
 export default function Sidebar({
@@ -47,7 +48,10 @@ export default function Sidebar({
         <button className="icon-btn" title="Close sidebar" onClick={onToggle}>
           <SidebarIcon />
         </button>
-        <span className="brand">Unix</span>
+        <span className="brand">
+          Unix
+          <BrandMark />
+        </span>
       </div>
 
       <nav className="side-nav">

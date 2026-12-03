@@ -94,10 +94,14 @@ export function featureStates({ hw, installedNames, chosen = {}, downloads = {} 
   })
 }
 
-// Settings for a model name (context size, CPU-offload expectation). Prefers the entry the
-// feature states picked, because the same model can appear with different settings per tier.
-export function modelSettings(name, states) {
-  const picked = states?.find((s) => s.entry && norm(s.entry.model) === norm(name))
+// Settings for a model name (context size, CPU-offload expectation, the feature's instructions).
+// Prefers the entry the feature states picked, because the same model can appear with different
+// settings per tier. Several features can share one model (Coding and General chat both use
+// Gemma 4 on smaller PCs), so `featureId` says which of them the user picked; without it the
+// first feature using the model wins.
+export function modelSettings(name, states, featureId = null) {
+  const uses = (s) => s.entry && norm(s.entry.model) === norm(name)
+  const picked = (featureId && states?.find((s) => s.feature.id === featureId && uses(s))) || states?.find(uses)
   if (picked) return { ...picked.entry, feature: picked.feature }
   const any = MODELS.find((m) => norm(m.model) === norm(name))
   return any ? { ...any, feature: FEATURES.find((f) => f.id === any.feature) } : null
