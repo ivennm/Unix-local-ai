@@ -641,3 +641,13 @@ video.media-item { cursor: default; }
   color: var(--dim); font-size: 13px; pointer-events: none; white-space: nowrap;
 }
 .ptr svg { transition: transform 0.12s; }
+
+/* Touch screens: iPhone zooms the page in on a text box with text under 16px (the name box in Settings,
+   search, project names, renaming a chat) and leaves it zoomed. 16px stops that. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
