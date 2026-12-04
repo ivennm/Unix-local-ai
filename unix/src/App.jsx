@@ -106,6 +106,23 @@ export default function App() {
   const [browserMobile, setBrowserMobile] = useState(() => load('unix.mobileMode', false))
   // The phone's own copy (isRemote) is never locked: it's the device Mobile mode serves.
   const mobileMode = isRemote ? false : isDesktop ? !!appSettings?.mobileMode : browserMobile
+  // Mobile mode on: New chat, Search and opening a chat show a short notice instead (the lock card stays).
+  const mobileRef = useRef(mobileMode)
+  mobileRef.current = mobileMode
+  const [mobileNotice, setMobileNotice] = useState(false)
+  const noticeTimer = useRef(null)
+  const showMobileNotice = () => {
+    setMobileNotice(true)
+    clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => setMobileNotice(false), 2800)
+  }
+  const unlessMobile =
+    (fn) =>
+    (...args) =>
+      mobileRef.current ? showMobileNotice() : fn(...args)
+  useEffect(() => {
+    if (!mobileMode) setMobileNotice(false)
+  }, [mobileMode])
   const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
@@ -236,6 +253,7 @@ export default function App() {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        if (mobileRef.current) return showMobileNotice()
         setSearchOpen((o) => !o)
       }
     }
@@ -788,9 +806,9 @@ export default function App() {
         chats={chatList}
         projects={projects}
         view={view}
-        onNav={fromDrawer(setView)}
-        onNewChat={fromDrawer(newChat)}
-        onSearch={fromDrawer(() => setSearchOpen(true))}
+        onNav={fromDrawer((v) => (v.name === 'settings' ? setView(v) : unlessMobile(setView)(v)))}
+        onNewChat={fromDrawer(unlessMobile(newChat))}
+        onSearch={fromDrawer(unlessMobile(() => setSearchOpen(true)))}
         onRename={renameChat}
         onDelete={removeChat}
         mobileMode={mobileMode}
@@ -814,6 +832,11 @@ export default function App() {
           </div>
         )}
         {content}
+        {mobileNotice && (
+          <div className="mobile-notice" role="status">
+            Mobile mode is on. Turn it off to use Unix here.
+          </div>
+        )}
       </div>
       {!isDesktop && matchMedia('(pointer: coarse)').matches && <PullToRefresh />}
       {loadingInfo && <LoadingOverlay info={loadingInfo} />}

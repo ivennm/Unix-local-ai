@@ -2,8 +2,10 @@
 // Pages always come from the PC. When the PC can't be reached (Unix closed, Mobile mode off, the PC asleep or
 // offline), it shows a saved "Unix on your PC isn't running" page instead of a blank screen.
 // Everything else (scripts, chats, chat replies, images) goes straight to the PC, untouched.
-const CACHE = 'unix-offline-v1'
+const CACHE = 'unix-offline-v2'
 const OFFLINE = './offline.html'
+// With the PC asleep or Unix closed, the address may not answer at all: give up after this long.
+const TIMEOUT_MS = 8000
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -25,10 +27,11 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), TIMEOUT_MS))
   event.respondWith(
-    fetch(event.request)
+    Promise.race([fetch(event.request), timeout])
       .then((res) => {
-        // Tailscale answers 502–504 when it can't reach Unix on the PC.
+        // Tailscale answers 502–504 when it can't reach Unix on the PC; Unix answers 503 when Mobile mode is off.
         if (res.status >= 502 && res.status <= 504) return offline()
         return res
       })

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { mediaUrl } from './ollama.js'
 import { chooseOutchat, greetingGif, OUTCHAT_EVERY } from './themeGifs.js'
+import { useLoopingGif } from './gifLoop.js'
 
 // Dev browser preview serves GIFs over http (vite.config.js); the app reads them from disk.
 const gifSrc = (p) => (p.startsWith('/__theme-gifs/') ? p : mediaUrl(p))
@@ -31,15 +32,13 @@ export function OutchatGif({ gifs, busy }) {
   }, [busy])
 
   const g = busyGif || idle
+  const src = useLoopingGif(g ? gifSrc(g.path) : null)
   if (!g) return null
-  return (
-    <div className="outchat-gif">
-      <img src={gifSrc(g.path)} alt="" draggable={false} />
-    </div>
-  )
+  return <div className="outchat-gif">{src && <img src={src} alt="" draggable={false} />}</div>
 }
 
-// New-chat screen: a time-of-day GIF (morning.gif before noon…) above the greeting.
+// New-chat screen: a time-of-day GIF (morning.gif before noon…) above the greeting. Plays as the file says
+// (often once), unlike the sidebar and reaction GIFs, which repeat.
 export function GreetingGif({ gifs }) {
   const [g, setG] = useState(() => greetingGif(gifs))
   const key = filesKey(gifs)
@@ -51,11 +50,10 @@ export function GreetingGif({ gifs }) {
   return <img className="greeting-gif" src={gifSrc(g.path)} alt="" draggable={false} />
 }
 
-// Under an assistant reply. Hidden if the file was removed.
+// Under an assistant reply, repeating. Hidden if the file was removed.
 export function ReactionGif({ path, onLoad }) {
   const [broken, setBroken] = useState(false)
-  if (!path || broken) return null
-  return (
-    <img className="reaction-gif" src={gifSrc(path)} alt="" draggable={false} onLoad={onLoad} onError={() => setBroken(true)} />
-  )
+  const src = useLoopingGif(path ? gifSrc(path) : null)
+  if (!path || broken || !src) return null
+  return <img className="reaction-gif" src={src} alt="" draggable={false} onLoad={onLoad} onError={() => setBroken(true)} />
 }

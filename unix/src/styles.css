@@ -59,6 +59,18 @@ code { font-family: 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace; }
 .shell { display: flex; height: 100vh; overflow: hidden; }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 
+/* "Mobile mode is on…" when a sidebar button is clicked while it's on (App.jsx). */
+.mobile-notice {
+  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 30;
+  max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+  font-size: 14px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  animation: mobile-notice-in 0.18s ease-out;
+}
+@keyframes mobile-notice-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+
 /* ---------- Sidebar ---------- */
 .sidebar {
   width: 272px; flex-shrink: 0; background: var(--side); border-right: 1px solid var(--border);

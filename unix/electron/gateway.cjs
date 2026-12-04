@@ -120,6 +120,9 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
   let job = Promise.resolve() // start/stop run one after another
   let wanted = false
   let published = false // this gateway set up `tailscale serve`, so it's ours to remove
+  // Mobile mode turned off while Unix stays open: the address stays up but only answers "Mobile mode is off",
+  // so a phone shows that at once instead of waiting on an address that's gone. Closing Unix removes it.
+  let paused = false
 
   const set = (s) => {
     status = s
@@ -147,6 +150,10 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
     if (!info || !who || who !== info.owner) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
       return res.end('This Unix belongs to someone else. Only its owner’s Tailscale account can use it.')
+    }
+    if (paused) {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Unix-Mobile': 'off' })
+      return res.end('Mobile mode is off on the PC.')
     }
     seen(req)
     const url = new URL(req.url, 'http://x')
@@ -355,6 +362,7 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
   // ---- on / off ----
 
   async function start() {
+    paused = false
     set({ state: 'starting' })
     try {
       info = await tailscaleInfo()
@@ -370,7 +378,19 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
     }
   }
 
+  // Mobile mode off: phones get "Mobile mode is off" (see paused) until it's back on or Unix closes.
+  async function pause() {
+    if (!published || !server) return stop()
+    paused = true
+    device = null
+    clearTimeout(deviceTimer)
+    for (const l of listeners) l.res.end()
+    listeners.clear()
+    set({ state: 'off' })
+  }
+
   async function stop() {
+    paused = false
     const host = info?.host
     info = null
     device = null
@@ -413,7 +433,7 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
     setEnabled(on) {
       if (on === wanted && status.state !== 'error') return job
       wanted = on
-      return queue(on ? start : stop)
+      return queue(on ? start : pause)
     },
     retry: () => (wanted ? queue(start) : job),
     // When Mobile mode is off at startup: remove a serve entry left behind if Unix didn't close cleanly.

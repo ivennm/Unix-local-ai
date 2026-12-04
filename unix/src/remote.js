@@ -20,6 +20,21 @@ function decode(v) {
   return v
 }
 
+// Mobile mode turned off on the PC: Unix answers every request with 503 and X-Unix-Mobile: off. Reload, so the
+// service worker (public/sw.js) shows the "Mobile mode is off" page instead of error messages in the chat.
+if (typeof window !== 'undefined' && window.unixRemote) {
+  const fetchPc = window.fetch.bind(window)
+  let reloading = false
+  window.fetch = async (...args) => {
+    const r = await fetchPc(...args)
+    if (r.status === 503 && r.headers.get('X-Unix-Mobile') === 'off' && !reloading) {
+      reloading = true
+      location.reload()
+    }
+    return r
+  }
+}
+
 async function call(name, ...args) {
   let r
   try {
@@ -45,6 +60,8 @@ function on(channel, cb) {
   handlers.get(channel).add(cb)
   if (!stream) {
     stream = new EventSource('/__unix/events')
+    // The PC closes the stream when Mobile mode goes off: check why (the fetch above reloads if so).
+    stream.onerror = () => fetch('./manifest.webmanifest', { cache: 'no-store' }).catch(() => {})
     stream.onmessage = (e) => {
       try {
         const { channel: ch, data } = JSON.parse(e.data)

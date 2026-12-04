@@ -56,9 +56,9 @@
   <body>
     <main class="card">
       <img src="./apple-touch-icon.png" alt="" />
-      <h1>Unix on your PC isn’t running</h1>
-      <p>Your phone uses Unix on your PC, and it can’t reach it right now. On the PC:</p>
-      <ul>
+      <h1 id="title">Unix on your PC isn’t running</h1>
+      <p id="lead">Your phone uses Unix on your PC, and it can’t reach it right now. On the PC:</p>
+      <ul id="steps">
         <li>Open Unix and turn on <strong>Mobile mode</strong>.</li>
         <li>Make sure the PC is awake and connected to Tailscale.</li>
       </ul>
@@ -67,15 +67,28 @@
     </main>
     <script>
       // Reload once the PC answers. The manifest is a small file the service worker doesn't intercept.
+      // Unix answers 503 with X-Unix-Mobile: off when it's open but Mobile mode is off.
       const status = document.getElementById('status')
+      function showOff() {
+        document.getElementById('title').textContent = 'Mobile mode is off'
+        document.getElementById('lead').textContent = 'Unix is open on your PC, but Mobile mode is turned off.'
+        document.getElementById('steps').innerHTML =
+          '<li>On the PC, turn on <strong>Mobile mode</strong>. It’s at the bottom of the sidebar and in Settings.</li>'
+      }
       async function check(manual) {
         if (manual) status.textContent = 'Checking…'
         try {
-          const r = await fetch('./manifest.webmanifest', { cache: 'no-store' })
+          const r = await fetch('./manifest.webmanifest', { cache: 'no-store', signal: AbortSignal.timeout(7000) })
           if (r.ok) return location.reload()
+          if (r.headers.get('X-Unix-Mobile') === 'off') {
+            showOff()
+            if (manual) status.textContent = 'Mobile mode is still off. This page keeps checking.'
+            return
+          }
         } catch {}
         if (manual) status.textContent = 'Still can’t reach the PC. This page keeps trying.'
       }
+      check(false)
       document.getElementById('retry').addEventListener('click', () => check(true))
       setInterval(() => check(false), 8000)
       document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check(false))
