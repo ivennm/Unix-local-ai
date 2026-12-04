@@ -1,6 +1,6 @@
 # Unix
 
-A Windows desktop app for running AI models on your own PC: chat, coding help, image and video generation, and voice. Everything runs locally. Nothing you type is sent anywhere, and after setup it works offline.
+A Windows desktop app for running AI models on your own PC: chat, coding help, image and video generation, and voice. Everything runs locally. Nothing you type is sent anywhere, and after setup it works offline. With [Mobile mode](#use-unix-on-your-phone-or-mac), your phone or Mac can use it too, over your own private Tailscale network.
 
 ## What it does
 
@@ -45,6 +45,30 @@ Picks marked **Experimental** in the app haven't been measured on that kind of h
    3. Let it download.
 
    You can add or remove features later in **Settings → Models**.
+
+## Use Unix on your phone or Mac
+
+Mobile mode lets your phone or Mac use Unix while your PC does the work, at home or away. Chats, projects, images, video and voice work the same as on the PC, and every device sees the same chats.
+
+The connection goes through [Tailscale](https://tailscale.com), a free private network between your own devices. Unix is never exposed to the internet, and only devices signed in to your Tailscale account can open it.
+
+### Set it up once
+
+1. Install Tailscale on the PC and on your phone or Mac, and sign in to the **same account** on each.
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**. Without these, Unix can't give your phone a secure address, and the phone can't use the microphone.
+
+You don't need to change any access rules, open ports or touch your router.
+
+### Use it
+
+1. On the PC, turn on **Mobile mode**: it's at the bottom of the sidebar and in Settings. Chat on the PC pauses while it's on, so the two don't compete for the graphics card.
+2. Scan the QR code on the PC with your phone's camera, or open the address shown under it (`https://<your-pc>.<your-tailnet>.ts.net`).
+3. To make it look like an app on an iPhone, tap **Share → Add to Home Screen**.
+
+Good to know:
+- Unix has to stay open on the PC. The PC won't go to sleep while Mobile mode is on, but closing Unix stops it. Mobile mode turns itself back on the next time you open Unix.
+- Downloading models, changing folders and updates are done on the PC.
+- Pull down from the top of the page to reload it, for example after updating Unix on the PC.
 
 ## Where things are stored
 
