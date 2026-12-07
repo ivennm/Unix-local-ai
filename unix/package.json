@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "app": "vite build && electron .",
     "app:dev": "concurrently -k -n vite,app \"vite --mode app\" \"wait-on tcp:127.0.0.1:5173 && electron . --dev\"",
-    "dist": "vite build && electron-builder --win nsis --publish never"
+    "dist": "vite build && electron-builder --win nsis --publish never",
+    "mac": "electron electron/mac.cjs"
   },
   "build": {
     "appId": "local.unix.chat",

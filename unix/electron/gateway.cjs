@@ -110,7 +110,8 @@ async function currentServeTarget(host) {
 //   store(): { listChats, saveChat, deleteChat, listProjects, saveProjects }
 //   calls: { 'media:generate': fn, 'voice:speak': fn, … } (the same functions the PC window uses over IPC)
 //   mediaAllowed(path): whether a file is a generated image/video the phone may load
-function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = () => false }) {
+//   version: this Unix's version, reported by /__unix/hello
+function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = () => false, version = '' }) {
   const listeners = new Set() // open /__unix/events streams
   let status = { state: 'off' }
   let server = null
@@ -150,6 +151,12 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
     if (!info || !who || who !== info.owner) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
       return res.end('This Unix belongs to someone else. Only its owner’s Tailscale account can use it.')
+    }
+    // The Mac app asks this to find the PC: "this is Unix", and whether Mobile mode is on. Answered even while
+    // paused, so it can tell "Mobile mode is off" from "Unix isn't running".
+    if (req.method === 'GET' && req.url.split('?')[0] === '/__unix/hello') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      return res.end(JSON.stringify({ app: 'unix', mobile: !paused, version, host: info.host }))
     }
     if (paused) {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Unix-Mobile': 'off' })

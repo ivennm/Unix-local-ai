@@ -71,6 +71,7 @@ function keepAwake(on) {
 }
 const gateway = createGateway({
   ollamaUrl: OLLAMA_URL,
+  version: app.getVersion(),
   onStatus: (s) => {
     keepAwake(s.state === 'on')
     send('mobile:status', s)

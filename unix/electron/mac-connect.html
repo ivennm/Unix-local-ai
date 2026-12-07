@@ -1,0 +1,215 @@
+<!doctype html>
+<!-- Mac app (mac.cjs): finding the PC, and waiting for it. Built into the app so it works with the PC off and
+     on first launch. Looks like public/offline.html, the phone's version. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Unix</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f1f4;
+        --card: #fffafc;
+        --text: #3a2e35;
+        --dim: #7d6b75;
+        --border: #e4d6de;
+        --accent: #c96f93;
+        --on-accent: #fff;
+        --field: #fff;
+        --error: #b8455c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1a1c21;
+          --card: #23262d;
+          --text: #e8e6ea;
+          --dim: #9a97a3;
+          --border: #34373f;
+          --accent: #e48fb1;
+          --on-accent: #2a1a22;
+          --field: #1a1c21;
+          --error: #f08a9e;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; padding: 24px;
+        background: var(--bg); color: var(--text);
+        font-family: system-ui, -apple-system, sans-serif;
+        -webkit-user-select: none; user-select: none;
+      }
+      .card {
+        width: 100%; max-width: 420px; padding: 28px 24px 24px; border-radius: 20px; text-align: center;
+        background: var(--card); border: 1px solid var(--border);
+        display: flex; flex-direction: column; align-items: center; gap: 12px;
+      }
+      img { width: 84px; height: 84px; border-radius: 20px; }
+      h1 { margin: 4px 0 0; font-size: 22px; font-weight: 650; }
+      p { margin: 0; line-height: 1.5; color: var(--dim); font-size: 15px; }
+      ul { margin: 0; padding: 0 0 0 18px; text-align: left; color: var(--dim); font-size: 15px; line-height: 1.6; align-self: stretch; }
+      ul:empty { display: none; }
+      .buttons { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+      button {
+        padding: 11px 22px; border: none; border-radius: 12px; font: inherit; font-weight: 600;
+        background: var(--accent); color: var(--on-accent); cursor: pointer;
+      }
+      button.plain { background: transparent; color: var(--accent); border: 1px solid var(--border); }
+      .pcs { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+      .pcs button { text-align: left; display: flex; justify-content: space-between; }
+      .pcs small { font-weight: 400; opacity: 0.8; }
+      form { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+      input {
+        padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--field);
+        color: var(--text); font: inherit; -webkit-user-select: text; user-select: text;
+      }
+      .error { color: var(--error); font-size: 14px; min-height: 1.2em; }
+      .status { font-size: 13px; min-height: 1.2em; }
+      .spinner {
+        width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent);
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="../dist/apple-touch-icon.png" alt="" />
+      <h1 id="title">Looking for your PC…</h1>
+      <p id="lead"></p>
+      <ul id="steps"></ul>
+      <div class="spinner" id="spinner"></div>
+      <div class="pcs" id="pcs" hidden></div>
+      <form id="form" hidden>
+        <input id="address" placeholder="https://your-pc.tailnet-name.ts.net" autocomplete="off" spellcheck="false" />
+        <p class="error" id="error"></p>
+        <div class="buttons">
+          <button type="submit" id="go">Connect</button>
+          <button type="button" class="plain" id="cancel">Back</button>
+        </div>
+      </form>
+      <div class="buttons" id="buttons"></div>
+      <p class="status" id="status"></p>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+      let last = null
+
+      const BUTTONS = {
+        retry: ['Try again', () => window.unixMac.retry()],
+        findAgain: ['Find my PC again', () => window.unixMac.findAgain()],
+        enter: ['Enter address', () => showForm()],
+        download: ['Download Tailscale', () => window.unixMac.open('https://tailscale.com/download/mac')],
+      }
+
+      const TAILSCALE = {
+        missing: ['Tailscale isn’t installed on this Mac', 'Unix on this Mac reaches your PC through Tailscale.', ['Install Tailscale and sign in with the same account as your PC.', 'Then press Try again.'], ['download', 'retry']],
+        stopped: ['Tailscale isn’t connected', 'Unix on this Mac reaches your PC through Tailscale.', ['Open Tailscale from the menu bar and connect.', 'Then press Try again.'], ['retry']],
+        signedOut: ['Tailscale isn’t signed in', 'Unix on this Mac reaches your PC through Tailscale.', ['Sign in to Tailscale with the same account as your PC.', 'Then press Try again.'], ['retry']],
+      }
+
+      function render(s) {
+        last = s
+        $('form').hidden = true
+        $('pcs').hidden = true
+        $('spinner').hidden = true
+        $('status').textContent = ''
+        let title = '', lead = '', steps = [], buttons = []
+        const pc = s.pc ? `<strong>${esc(s.pc)}</strong>` : 'your PC'
+        switch (s.screen) {
+          case 'searching':
+            title = 'Looking for your PC…'
+            lead = 'Checking your Tailscale devices for Unix.'
+            $('spinner').hidden = false
+            break
+          case 'checking':
+            title = 'Connecting…'
+            lead = `Reaching Unix on ${pc}.`
+            $('spinner').hidden = false
+            break
+          case 'tailscale':
+            ;[title, lead, steps, buttons] = TAILSCALE[s.problem] || TAILSCALE.stopped
+            break
+          case 'none':
+            title = 'Couldn’t find Unix on your PC'
+            lead = s.pcs?.length
+              ? `Found ${s.pcs.map((n) => `<strong>${esc(n)}</strong>`).join(', ')} on your Tailscale, but Unix didn’t answer. On the PC:`
+              : 'None of your Windows PCs are online in Tailscale. On the PC:'
+            steps = ['Open Unix and turn on <strong>Mobile mode</strong>.', 'Make sure the PC is awake and connected to Tailscale, signed in with the same account as this Mac.']
+            buttons = ['retry', 'enter']
+            break
+          case 'pick':
+            title = 'Which PC?'
+            lead = 'Unix is on more than one of your PCs. Choose the one to use.'
+            $('pcs').hidden = false
+            $('pcs').innerHTML = ''
+            for (const p of s.pcs) {
+              const b = document.createElement('button')
+              b.innerHTML = `<span>${esc(p.name)}</span><small>${p.state === 'on' ? 'Mobile mode on' : 'Mobile mode off'}</small>`
+              b.onclick = () => window.unixMac.pick(p)
+              $('pcs').appendChild(b)
+            }
+            break
+          case 'off':
+            title = 'Mobile mode is off'
+            lead = `Unix is open on ${pc}, but Mobile mode is turned off.`
+            steps = ['On the PC, turn on <strong>Mobile mode</strong>. It’s at the bottom of the sidebar and in Settings.']
+            buttons = ['retry', 'findAgain']
+            $('status').textContent = 'This page opens Unix by itself when Mobile mode is on.'
+            break
+          case 'unreachable':
+            title = 'Unix on your PC isn’t running'
+            lead = `This Mac uses Unix on ${pc}, and it can’t reach it right now. On the PC:`
+            steps = ['Open Unix and turn on <strong>Mobile mode</strong>.', 'Make sure the PC is awake and connected to Tailscale.']
+            buttons = ['retry', 'findAgain']
+            $('status').textContent = 'This page opens Unix by itself when the PC is back.'
+            break
+          case 'notMine':
+            title = 'This Unix belongs to someone else'
+            lead = `${pc} is shared with you in Tailscale, but only its owner can use Unix on it.`
+            buttons = ['findAgain', 'enter']
+            break
+        }
+        $('title').textContent = title
+        $('lead').innerHTML = lead
+        $('steps').innerHTML = steps.map((t) => `<li>${t}</li>`).join('')
+        $('buttons').innerHTML = ''
+        $('buttons').hidden = false
+        buttons.forEach((k, i) => {
+          const b = document.createElement('button')
+          b.textContent = BUTTONS[k][0]
+          if (i > 0) b.className = 'plain'
+          b.onclick = BUTTONS[k][1]
+          $('buttons').appendChild(b)
+        })
+      }
+
+      function showForm() {
+        $('title').textContent = 'Enter your PC’s address'
+        $('lead').textContent = 'It’s on the PC, under Mobile mode in Settings (with the QR code).'
+        $('steps').innerHTML = ''
+        $('pcs').hidden = true
+        $('buttons').hidden = true
+        $('status').textContent = ''
+        $('error').textContent = ''
+        $('form').hidden = false
+        $('address').focus()
+      }
+
+      $('form').addEventListener('submit', async (e) => {
+        e.preventDefault()
+        $('go').disabled = true
+        $('error').textContent = 'Checking…'
+        const r = await window.unixMac.enter($('address').value)
+        $('go').disabled = false
+        $('error').textContent = r?.error || ''
+      })
+      $('cancel').addEventListener('click', () => last && render(last))
+
+      window.unixMac.onState(render)
+    </script>
+  </body>
+</html>
