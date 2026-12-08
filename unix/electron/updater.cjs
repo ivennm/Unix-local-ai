@@ -8,6 +8,9 @@ const { autoUpdater } = require('electron-updater')
 autoUpdater.autoDownload = false // only after the user clicks "Download"
 autoUpdater.autoInstallOnAppQuit = false // only after the user clicks "Restart and update"
 autoUpdater.logger = null
+// Always follow normal releases. Otherwise a test build (e.g. 0.9.1-test.2) only looks for "test" releases and
+// fails with "No published versions on GitHub".
+autoUpdater.allowPrerelease = false
 
 // For testing against a local folder instead of GitHub: UNIX_UPDATE_URL=http://127.0.0.1:8765/
 if (process.env.UNIX_UPDATE_URL) {

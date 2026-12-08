@@ -967,7 +967,14 @@ ipcMain.handle('app:about', async () => ({
 // ---------- Updates (Settings → About; only when the user clicks) ----------
 
 const updater = createUpdater({ onStatus: (s) => send('update:status', s) })
+// Where releases are published. The installed app has no "build" section in its package.json (electron-builder
+// removes it), so read resources/app-update.yml, which electron-builder writes for the updater.
 const PUBLISH = (() => {
+  try {
+    const yml = require('node:fs').readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8')
+    const get = (k) => yml.match(new RegExp(`^${k}:\\s*['"]?([^'"\\r\\n]+)`, 'm'))?.[1].trim()
+    if (get('owner') && get('repo')) return { owner: get('owner'), repo: get('repo') }
+  } catch {}
   try {
     const p = require('../package.json').build.publish
     return Array.isArray(p) ? p[0] : p
