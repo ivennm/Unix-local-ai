@@ -63,7 +63,7 @@ function share(name, fn) {
   remoteCalls[name] = fn
 }
 // Live updates the phone needs: image/video progress, the image engine's state and web search's state.
-const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status', 'web:status', 'workspace:output'])
+const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status', 'web:status', 'workspace:output', 'update:status'])
 
 // Mobile mode: serves the interface and chat to the owner's phone/Mac over Tailscale (electron/gateway.cjs).
 // Keep the PC from sleeping while Mobile mode serves a phone. The screen may still turn off.
@@ -109,7 +109,14 @@ function onJobsChange() {
   setPending([...pending])
   send('pull:progress', { jobs, pending: settings.pendingPulls || [] })
 }
-const puller = createPuller({ url: OLLAMA_URL, onChange: onJobsChange, onPendingChange: () => {} })
+const puller = createPuller({
+  url: OLLAMA_URL,
+  onChange: onJobsChange,
+  onPendingChange: () => {},
+  // Split-GGUF models (catalog ggufParts) are downloaded and imported by electron/ggufParts.cjs.
+  getEntry: (model) => CATALOG.models.find((m) => m.ggufParts && m.model === model) || null,
+  getModelsDir: () => currentModelsDir(),
+})
 // Catalog entries downloaded as plain files/archives (image, video, voice) rather than through Ollama.
 const fileEntry = (model) => CATALOG.models.find((m) => (m.files || m.archive) && m.model === model)
 const userData = app.getPath('userData')
@@ -968,12 +975,18 @@ const PUBLISH = (() => {
     return null
   }
 })()
-ipcMain.handle('update:status', () => updater.getStatus())
-ipcMain.handle('update:check', () => updater.check())
-ipcMain.handle('update:download', () => updater.download())
-ipcMain.handle('update:install', () => updater.install())
-ipcMain.handle('update:releasesPage', () => {
-  if (PUBLISH?.owner && PUBLISH?.repo) shell.openExternal(`https://github.com/${PUBLISH.owner}/${PUBLISH.repo}/releases`)
+// Shared with a phone in Mobile mode too, so Unix can be updated from anywhere: Mobile mode is saved as on and
+// comes back after the restart, at the same address, and the phone's page reconnects by itself.
+share('update:status', () => updater.getStatus())
+share('update:check', () => updater.check())
+share('update:download', () => updater.download())
+share('update:install', () => updater.install())
+// open: false (from a phone) only returns the address, so the phone opens it instead of the PC.
+share('update:releasesPage', (open = true) => {
+  if (!PUBLISH?.owner || !PUBLISH?.repo) return null
+  const url = `https://github.com/${PUBLISH.owner}/${PUBLISH.repo}/releases`
+  if (open) shell.openExternal(url)
+  return url
 })
 
 // Theme (Settings → Appearance): light/dark title bar and window background to match the page.

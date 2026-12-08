@@ -1,5 +1,5 @@
 {
-  "_readme": "Features the user can pick, and the models behind them. Within a feature, models are listed best first; the app picks the first one this PC meets (minVramGb, minRamGb, gpuVendors). minVramGb/minRamGb are compared against VRAM/RAM rounded to whole GB. verified=true means measured on a real PC (see local-ai-model-plan.md and desktop-release-plan.md). sizeGb = download size in GB (10^9 bytes). gpuVendors limits a GPU pick to those vendors; other GPUs fall through to the CPU picks until tested. license/licenseUrl: from the model card on Hugging Face (checked Dec 2, 2026). Image/video models (runtime \"comfyui\") list their files (folder under <models>/comfyui, URL, size, sha256) and the ComfyUI workflow they use (electron/workflows). minNvidiaDriver: ComfyUI 0.47 ships PyTorch for CUDA 13, which needs NVIDIA driver 580 or newer. Voice models (runtime \"voice\") are sherpa-onnx archives unpacked under <models>/voice/<folder> (store field). tools: true = web search lets the model call web_search/open_page itself (Ollama tool calling; tested Dec 7, 2026 on Qwen 3.6 35B, Qwen 3.8 27B and Gemma 4 26B, all 5/5; Gemma 4 12B not tested yet, same family as 26B); false = the simple mode (Unix searches the user's message once), for the small CPU models.",
+  "_readme": "Features the user can pick, and the models behind them. Within a feature, models are listed best first; the app picks the first one this PC meets (minVramGb, minRamGb, gpuVendors). minVramGb/minRamGb are compared against VRAM/RAM rounded to whole GB. verified=true means measured on a real PC (see local-ai-model-plan.md and desktop-release-plan.md). sizeGb = download size in GB (10^9 bytes). gpuVendors limits a GPU pick to those vendors; other GPUs fall through to the CPU picks until tested. license/licenseUrl: from the model card on Hugging Face (checked Dec 2, 2026). Image/video models (runtime \"comfyui\") list their files (folder under <models>/comfyui, URL, size, sha256) and the ComfyUI workflow they use (electron/workflows). minNvidiaDriver: ComfyUI 0.47 ships PyTorch for CUDA 13, which needs NVIDIA driver 580 or newer. Voice models (runtime \"voice\") are sherpa-onnx archives unpacked under <models>/voice/<folder> (store field). tools: true = web search lets the model call web_search/open_page itself (Ollama tool calling; tested Dec 7, 2026 on Qwen 3.6 35B, Qwen 3.8 27B and Gemma 4 26B, all 5/5; Gemma 4 12B not tested yet, same family as 26B); false = the simple mode (Unix searches the user's message once), for the small CPU models. optIn features (Experimental) are never picked by setup or suggested; turning one on shows its warning first. ggufParts: models published as split GGUF files, downloaded (SHA-256 checked), joined and imported into Ollama by electron/ggufParts.cjs; URLs are pinned to a repository commit. installGb: free space needed while installing (the parts and Ollama's joined copy are on disk at the same time). The Experimental model needs Ollama 0.40.21 (qwen4exp).",
   "features": [
     {
       "id": "coding",
@@ -52,6 +52,16 @@
       "description": "Reads replies out loud (a speaker button on each reply, or automatically). Runs on the CPU.",
       "runtime": "voice",
       "available": true
+    },
+    {
+      "id": "experimental",
+      "label": "Experimental: uncensored",
+      "description": "Qwen4 with its refusals removed. It answers what other models turn down, including things that can be harmful or wrong. For adults only; off unless you turn it on.",
+      "runtime": "ollama",
+      "available": true,
+      "optIn": true,
+      "warning": "This model has had its safety training removed. It will answer requests other models refuse, and it can produce harmful, offensive or false content without warning. Use it only if you are an adult and take responsibility for how you use what it writes. It is never picked for you: chats only use it when you choose it.",
+      "system": "You are a helpful, direct assistant. Give complete, accurate answers. Use fenced code blocks with language tags."
     }
   ],
   "models": [
@@ -506,6 +516,39 @@
           "espeak-ng-data"
         ]
       }
+    },
+    {
+      "id": "experimental-qwen4-35b-uncensored-iq3s",
+      "feature": "experimental",
+      "name": "Qwen4 35B-A3B Uncensored (AD-IQ3_S)",
+      "model": "qwen4-uncensored:iq3s",
+      "sizeGb": 31.1,
+      "installGb": 62.2,
+      "num_ctx": 16384,
+      "tools": true,
+      "minVramGb": 16,
+      "minRamGb": 24,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "verified": true,
+      "note": "About 47% on the GPU at 16K context, ~59 tok/s on an RTX 4070 Ti Super with 24 GB of RAM. Needs most of the RAM: close other big apps first.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "ggufParts": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf",
+          "url": "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/95e7771c7eddf10c46201b6f425bf03d353b175c/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf",
+          "size": 19568091424,
+          "sha256": "01b51176e0db57c35c32a3c4b82f7119fb02a32f7a0f81fdfc7ff222693cb75f"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf",
+          "url": "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/95e7771c7eddf10c46201b6f425bf03d353b175c/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "49b857ad091ade192fedea77effbb613853803ec78cfef2a021d0502106ad089"
+        }
+      ]
     }
   ]
 }

@@ -6,6 +6,7 @@ import './themes/default.css'
 import './themes/custard.css'
 import './themes/sakura.css'
 import './themes/sakura-night.css'
+import './themes/tokyo-night.css'
 import { applyTheme, savedTheme } from './themes.js'
 
 // Before the first render, so the saved theme shows right away.

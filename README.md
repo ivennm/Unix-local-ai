@@ -17,6 +17,8 @@ A Windows desktop app for running AI models on your own PC: chat, coding help, i
 - **Projects:** group chats and give each project its own instructions. A project can have a working folder on your PC, where the AI can read, write and run code. It asks before it deletes anything or runs a command, and every change can be undone.
 - **Folders:** sort chats into folders in the sidebar. Right-click the list (or hold it on a phone) to add one, and drag chats in. A folder can have a password, which hides its chats in Unix until the password is typed.
 - **Backup chats:** a deleted chat is copied to a backup folder first, with its files, so it can be brought back from **Settings → Backup chats**. Backups are only deleted when you delete them there.
+- **Experimental: uncensored** (off unless you turn it on): Qwen4 35B-A3B with its refusals removed, for adults who want a model that doesn't turn requests down. It can write harmful, offensive or false things, shows a warning before it downloads, and is only used in chats where you pick it. Needs an NVIDIA card with 16 GB and 24 GB of RAM; the download is 31 GB, with about 62 GB free needed while it installs.
+- **Themes:** Default, Cute Pompompurin, Sakura, Night Sakura and Tokyo Night, each with a light and a dark mode. Tokyo Night draws a rainy city with lit windows and neon signs on the new-chat screen, a skyline with a passing train in the sidebar, and a little train while a reply is written. Themes can show GIFs too: reactions under replies and one in the sidebar, picked by words in their file names (Settings → Appearance).
 - **Web search** (off until you turn it on): the AI looks up current information and reads the pages before it answers. See [Web search](#web-search).
 
 The app starts its AI engines when you open it and stops them when you close it. Nothing keeps running in the background.
@@ -133,6 +135,7 @@ Unix downloads and runs these projects. Each has its own licence:
 - **Reading web pages:** [Readability](https://github.com/mozilla/readability) (Apache 2.0), included in the app
 - **Models:**
   - Qwen 3.6 / 3.8 (Apache 2.0)
+  - Qwen4 35B-A3B Uncensored by [Atomic Chat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF) (Apache 2.0), the Experimental feature
   - Gemma 4 (Apache 2.0)
   - Z-Image Turbo (Apache 2.0)
   - Wan 2.2 (Apache 2.0)
@@ -140,3 +143,5 @@ Unix downloads and runs these projects. Each has its own licence:
   - Kokoro (Apache 2.0)
 
 Each model's licence is linked in **Settings → Models**.
+
+The pixel-art GIFs of Tokyo Night (a neko), Sakura (a bunny) and Night Sakura (a fox) are drawn by code in this repository (`unix/scripts/make-tokyo-night-gifs.py`, `unix/scripts/make-sakura-gifs.py`, `unix/scripts/make-sakura-night-gifs.py`). Any GIFs from elsewhere are listed with their licences in `unix/build/theme-gifs/tokyo-night/CREDITS.md`.

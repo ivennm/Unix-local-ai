@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isDesktop, isRemote, getSettings, pickFolder, setChatsDir, setImagesDir, setFilesDir, openFolder } from './storage.js'
 import { FolderIcon } from './Icons.jsx'
+import { remote } from './remote.js'
 import { MobileModeSwitch } from './MobileMode.jsx'
 import { MODELS, STATE_LABELS, capacity, fits } from './modelState.js'
 import {
@@ -142,37 +143,40 @@ export default function Settings({
 
       {isDesktop && <InternetSettings status={webStatus} />}
 
-      <section className="card settings-section">
-        <h3>Storage</h3>
-        {!isDesktop && (
-          <p className="notice">
-            You are running in the browser (<code>npm run dev</code>), so chats are kept in this browser's storage.
-            Folder choices are available in the desktop app.
-          </p>
-        )}
-        <FolderRow
-          label="Chats & projects"
-          hint="Each chat is saved as its own .json file. Pick a large drive if you keep a lot of history."
-          path={s?.chatsDir}
-          disabled={!isDesktop || busy}
-          onChange={() => change('chats')}
-        />
-        <FolderRow
-          label="Generated images"
-          hint="Where image generation saves its output, once image generation is added."
-          path={s?.imagesDir}
-          disabled={!isDesktop || busy}
-          onChange={() => change('images')}
-        />
-        <FolderRow
-          label="Attached files"
-          hint="Copies of the files and photos you add to chats. The originals are never changed. Deleting a chat deletes its copies."
-          path={s?.filesDir}
-          disabled={!isDesktop || busy}
-          onChange={() => change('files')}
-        />
-        {msg && <p className="dim small">{msg}</p>}
-      </section>
+      {/* Folders are chosen on the PC; a phone in Mobile mode uses the PC's. */}
+      {!isRemote && (
+        <section className="card settings-section">
+          <h3>Storage</h3>
+          {!isDesktop && (
+            <p className="notice">
+              You are running in the browser (<code>npm run dev</code>), so chats are kept in this browser's storage.
+              Folder choices are available in the desktop app.
+            </p>
+          )}
+          <FolderRow
+            label="Chats & projects"
+            hint="Each chat is saved as its own .json file. Pick a large drive if you keep a lot of history."
+            path={s?.chatsDir}
+            disabled={!isDesktop || busy}
+            onChange={() => change('chats')}
+          />
+          <FolderRow
+            label="Generated images"
+            hint="Where image generation saves its output, once image generation is added."
+            path={s?.imagesDir}
+            disabled={!isDesktop || busy}
+            onChange={() => change('images')}
+          />
+          <FolderRow
+            label="Attached files"
+            hint="Copies of the files and photos you add to chats. The originals are never changed. Deleting a chat deletes its copies."
+            path={s?.filesDir}
+            disabled={!isDesktop || busy}
+            onChange={() => change('files')}
+          />
+          {msg && <p className="dim small">{msg}</p>}
+        </section>
+      )}
 
       {isDesktop && !isRemote && <BackupSettings onRestored={onChatsMoved} />}
 
@@ -243,31 +247,45 @@ function VoiceSettings({ prefs, onPrefs, ttsReady, sttReady }) {
 }
 
 // "Check for updates": only runs when clicked. An update replaces the whole app (interface and engine
-// management); downloaded engines, models, chats and settings are kept.
+// management); downloaded engines, models, chats and settings are kept. On a phone in Mobile mode it updates Unix
+// on the PC: Mobile mode is saved as on, so it comes back after the restart at the same address, and this page
+// waits for it and reloads (RestartWatch).
 function UpdateBox() {
-  const api = window.unixAPI
+  const api = window.unixAPI || remote
   const [s, setS] = useState({ state: 'idle' })
+  const [restart, setRestart] = useState(null) // phone: { from: version, at: ms } after "Restart and update"
   useEffect(() => {
     if (!api) return undefined
-    api.updateStatus().then(setS)
-    return api.onUpdateStatus(setS)
+    api.updateStatus().then((x) => x?.state && setS(x))
+    return api.onUpdateStatus((x) => x?.state && setS(x))
   }, [])
   if (!api) return null
+  if (restart) return <RestartWatch from={restart.from} at={restart.at} />
   const mb = s.bytes ? ` of ${Math.round(s.bytes / 1e6)} MB` : ''
+  const install = async () => {
+    const r = await api.installUpdate()
+    if (isRemote && r?.ok !== false) setRestart({ from: s.current, at: Date.now() })
+    else if (r?.ok === false) setS((x) => ({ ...x, state: 'error', error: r.error }))
+  }
   return (
     <div className="update-box">
       <div className="update-row">
-        {s.state === 'idle' && <span className="dim small">Updates are only checked when you click the button.</span>}
+        {s.state === 'idle' && (
+          <span className="dim small">
+            {isRemote ? `Unix ${s.current ? `v${s.current} ` : ''}on the PC. ` : ''}Updates are only checked when you click the button.
+          </span>
+        )}
         {s.state === 'checking' && <span className="small">Checking GitHub for a newer version…</span>}
-        {s.state === 'latest' && <span className="small ok-text">You have the latest version.</span>}
+        {s.state === 'latest' && <span className="small ok-text">{isRemote ? 'The PC has' : 'You have'} the latest version{s.current ? ` (${s.current})` : ''}.</span>}
         {s.state === 'dev' && <span className="dim small">Updates work in the installed app, not in development mode.</span>}
         {s.state === 'available' && (
           <span className="small">
-            <strong>Version {s.version} is available</strong> (you have {s.current}).
+            <strong>Version {s.version} is available</strong> ({isRemote ? 'the PC has' : 'you have'} {s.current}).
           </span>
         )}
-        {s.state === 'downloading' && <span className="small">Downloading the update… {s.percent || 0}%{mb}</span>}
+        {s.state === 'downloading' && <span className="small">{isRemote ? 'The PC is downloading' : 'Downloading'} the update… {s.percent || 0}%{mb}</span>}
         {s.state === 'ready' && <span className="small ok-text">The update is ready to install.</span>}
+        {s.state === 'installing' && <span className="small">Installing the update…</span>}
         {s.state === 'error' && <span className="small bad">{s.error}</span>}
 
         <span className="update-actions">
@@ -282,7 +300,7 @@ function UpdateBox() {
             </button>
           )}
           {s.state === 'ready' && (
-            <button className="primary small-btn" onClick={() => api.installUpdate()}>
+            <button className="primary small-btn" onClick={install}>
               Restart and update
             </button>
           )}
@@ -301,8 +319,65 @@ function UpdateBox() {
       {(s.state === 'available' || s.state === 'ready') && s.notes && <pre className="update-notes">{s.notes}</pre>}
       {s.state === 'ready' && (
         <div className="dim small">
-          Unix will close, install the update and open again. Your models, chats and settings are kept.
+          {isRemote
+            ? 'Unix on the PC will close, install the update and open again, with Mobile mode still on. This page waits and reconnects by itself, usually within a minute or two. Your models, chats and settings are kept.'
+            : 'Unix will close, install the update and open again. Your models, chats and settings are kept.'}
         </div>
+      )}
+    </div>
+  )
+}
+
+// Phone, after "Restart and update": asks the PC every few seconds. Unix is gone while it installs, then answers
+// again with the new version: reload, so the phone gets the new interface too.
+function RestartWatch({ from, at }) {
+  const [phase, setPhase] = useState('closing') // closing | installing | same | slow
+  useEffect(() => {
+    let live = true
+    let wasDown = false
+    const tick = async () => {
+      const st = await remote.updateStatus().catch(() => null)
+      if (!live) return
+      const up = !!st?.current
+      if (!up) {
+        wasDown = true
+        setPhase(Date.now() - at > 4 * 60 * 1000 ? 'slow' : 'installing')
+      } else if (st.current !== from) {
+        location.reload()
+        return
+      } else if (wasDown || Date.now() - at > 45 * 1000) {
+        setPhase('same') // back (or never left) on the old version
+      }
+      timer = setTimeout(tick, 3000)
+    }
+    let timer = setTimeout(tick, 2500)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [from, at])
+  return (
+    <div className="update-box">
+      {phase === 'closing' && <span className="small">Closing Unix on the PC…</span>}
+      {phase === 'installing' && (
+        <>
+          <span className="small">Installing the update on the PC… This page reloads by itself when Unix is back.</span>
+          <div className="bar">
+            <div className="bar-fill indeterminate" style={{ width: '30%' }} />
+          </div>
+        </>
+      )}
+      {phase === 'slow' && (
+        <span className="small bad">
+          Unix hasn’t come back yet. It may still be installing, or Windows may have stopped it. If it doesn’t come
+          back soon, open Unix on the PC. This page keeps checking.
+        </span>
+      )}
+      {phase === 'same' && (
+        <span className="small bad">
+          Unix on the PC is back but didn’t update. Windows may have blocked the installer (Smart App Control). Update
+          it on the PC instead: download the newest installer from the releases page.
+        </span>
       )}
     </div>
   )
@@ -515,6 +590,8 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
   }
 
   async function download(s) {
+    // An opt-in feature (Experimental) shows its warning before anything is downloaded.
+    if (s.feature.optIn && !window.confirm(`${s.feature.label}\n\n${s.feature.warning}\n\nDownload it?`)) return
     setMsg('')
     if (appSettings?.features?.[s.feature.id] !== s.entry.id) await choose(s.feature.id, s.entry.id)
     await startPull([s.entry.model])
@@ -566,7 +643,7 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
             const options = MODELS.filter(
               (m) => m.feature === f.id && (fits(m, cap) || installedNames.has(lower(m.model)))
             )
-            const noSpace = e?.sizeGb && info?.freeGb != null && info.freeGb < e.sizeGb + SPACE_MARGIN_GB
+            const noSpace = e?.sizeGb && info?.freeGb != null && info.freeGb < (e.installGb || e.sizeGb) + SPACE_MARGIN_GB
             const pct = s.download?.total ? Math.round((s.download.completed / s.download.total) * 100) : 0
             const removing = confirm && e && lower(confirm) === lower(e.model) && s.state === 'installed'
             return (
@@ -574,6 +651,7 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
                 <td>
                   <div className="folder-label">{f.label}</div>
                   <div className="dim small">{f.description}</div>
+                  {f.optIn && s.state === 'installed' && <div className="small bad">{f.warning}</div>}
                 </td>
                 <td>
                   {e ? (
@@ -645,6 +723,8 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
                           <div className="bar-fill" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="dim small">
+                          {/* Split models (Experimental) report named steps after the download. */}
+                          {s.download.status && !/^(Downloading|Starting)/.test(s.download.status) ? `${s.download.status} · ` : ''}
                           {s.download.total ? `${gb(s.download.completed)} / ${gb(s.download.total)} GB` : 'Starting…'}
                         </div>
                         <button className="ghost small-btn" onClick={() => cancelPull(e.model)}>

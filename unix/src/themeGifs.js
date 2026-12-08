@@ -4,8 +4,10 @@
 //            so they don't show up every message. Also one time-of-day GIF on the new-chat screen.
 // A GIF's keywords come from its file name (sad-shocked.gif → sad, shocked), the synonyms below and an
 // optional keywords.json in its folder. Names of random characters (6a32b16….gif) have no keywords: "generic".
-import { useEffect, useState } from 'react'
-import { savedTheme } from './themes.js'
+// A GIF made in two versions for light and dark mode has "light" or "dark" in its name (hi-neko-light.gif,
+// hi-neko-dark.gif): only the current mode's version is used, and the other one is its "twin".
+import { useEffect, useMemo, useState } from 'react'
+import { savedTheme, useThemeState } from './themes.js'
 import { remote } from './remote.js'
 
 const api = typeof window !== 'undefined' ? window.unixAPI : undefined
@@ -58,6 +60,13 @@ export const openThemeGifs = (id) => api?.openThemeGifs?.(id)
 // Words in file names that say nothing about the situation (character names, site names).
 const NEUTRAL = new Set(['pom', 'purin', 'pompompurin', 'sanrio', 'emoji', 'doodle', 'tumblr', 'gif', 'the', 'and', 'for', 'with', 'to', 'of', 'in', 'on', 'at', 'my', 'is', 'it', 'me', 'an'])
 const TIME_TAGS = new Set(['morning', 'afternoon', 'evening', 'night'])
+const MODE_TAGS = new Set(['light', 'dark'])
+const words = (file) => file.replace(/\.[^.]+$/, '').toLowerCase().split(/[\s_\-.]+/)
+
+// "hi-neko-dark.gif" → 'dark'; files without a mode word → null (used in both modes).
+export const gifMode = (file) => words(file).find((w) => MODE_TAGS.has(w)) || null
+// The name without its mode word: hi-neko-dark.gif and hi-neko-light.gif share "hi-neko.gif".
+const gifBase = (file) => file.replace(/(^|[\s_\-.])(light|dark)(?=[\s_\-.]|$)/i, '').toLowerCase()
 
 // "sad-shocked.gif" → ['sad', 'shocked']; "morning2.gif" → ['morning']; "6a32b163….gif" → [].
 export function tagsFromName(file) {
@@ -68,7 +77,7 @@ export function tagsFromName(file) {
         .toLowerCase()
         .split(/[\s_\-.]+/)
         .map((t) => t.replace(/\d+$/, ''))
-        .filter((t) => /^[a-z]{2,}$/.test(t) && !NEUTRAL.has(t))
+        .filter((t) => /^[a-z]{2,}$/.test(t) && !NEUTRAL.has(t) && !MODE_TAGS.has(t))
     ),
   ]
 }
@@ -114,7 +123,14 @@ export function prepareGifs(list) {
       if (!NOT_ALONE.has(t)) words.add(t)
       for (const s of SYNONYMS[t] || []) words.add(s)
     }
-    return { ...g, tags: tags.length ? tags : g.keywords.length ? [g.file] : [], generic: !tags.length && !g.keywords.length, words: [...words] }
+    return {
+      ...g,
+      tags: tags.length ? tags : g.keywords.length ? [g.file] : [],
+      generic: !tags.length && !g.keywords.length,
+      words: [...words],
+      mode: gifMode(g.file),
+      base: gifBase(g.file),
+    }
   })
 }
 
@@ -131,7 +147,24 @@ const listGifs = api?.listThemeGifs
       ? devListGifs
       : null
 
+// Only GIFs for the current light/dark mode (and the ones for both).
 export function useThemeGifs(theme, refresh = 0) {
+  const { mode } = useThemeState()
+  const all = useAllThemeGifs(theme, refresh)
+  return useMemo(() => {
+    const fit = (list) => list.filter((g) => !g.mode || g.mode === mode)
+    return { dir: all.dir, inchat: fit(all.inchat), outchat: fit(all.outchat) }
+  }, [all, mode])
+}
+
+// A GIF by file name, or its twin for the current mode (a reaction saved in dark mode, shown in light mode).
+export const findGif = (gifs, file) => {
+  if (!file) return null
+  const base = gifBase(file)
+  return gifs.find((g) => g.file === file) || gifs.find((g) => g.base === base && g.mode) || null
+}
+
+function useAllThemeGifs(theme, refresh) {
   const [gifs, setGifs] = useState({ inchat: [], outchat: [] })
   useEffect(() => {
     if (!listGifs) return undefined

@@ -102,5 +102,12 @@ export const remote =
             ? Promise.resolve({ ok: false, error: 'Choose the working folder on the PC.' })
             : call(`workspace:${name}`, ...args),
         onWorkspaceOutput: (cb) => on('workspace:output', cb),
+        // Updating Unix on the PC from the phone (Settings → About).
+        updateStatus: () => call('update:status'),
+        checkForUpdates: () => call('update:check'),
+        downloadUpdate: () => call('update:download'),
+        installUpdate: () => call('update:install'),
+        onUpdateStatus: (cb) => on('update:status', cb),
+        openReleasesPage: () => call('update:releasesPage', false).then((url) => typeof url === 'string' && window.open(url, '_blank')),
       }
     : null

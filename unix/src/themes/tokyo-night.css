@@ -1,0 +1,293 @@
+/* =====================================================================
+   Theme: Tokyo Night. A city after rain: navy night, neon blue and magenta, warm window light.
+     dark (default): the Tokyo Night palette (#1a1b26, #7aa2f7, #bb9af7, #7dcfff).
+     light:          Tokyo Night Day: pale blue-grey paper, deep blue ink, the same neon as signs by day.
+   Set with <html data-theme="tokyo-night" data-mode="light|dark"> (see src/themes.js).
+   Drawings (skyline, neon sign, train) are in src/ThemeArt.jsx; all motion stops under
+   prefers-reduced-motion.
+   ===================================================================== */
+:root[data-theme='tokyo-night'][data-mode='dark'] {
+  --ink: #c0caf5;
+  --bg: #1a1b26;
+  --side: #16161e;
+  --panel: #1f2335;
+  --panel-2: #24283b;
+  --hover: #292e42;
+  --border: #2f3549;
+  --text: #c0caf5;
+  --dim: #8089b3;
+  --accent: #7aa2f7;
+  --ok: #9ece6a;
+  --warn: #e0af68;
+  --bad: #f7768e;
+  --ok-bg: #1f2a24;
+  --warn-bg: #2e2a1f;
+  --bad-bg: #33202a;
+  --on-accent: #16161e;
+  --code-bg: #16161e;
+  --danger-edge: #6b2e3e;
+  --edge-strong: #565f89;
+  --accent-soft: rgba(122, 162, 247, 0.14);
+  --user-bubble: #262a40;
+  --overlay: rgba(22, 22, 30, 0.72);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --log-bg: rgba(255, 255, 255, 0.04);
+  --shadow-sm: 0 4px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.55);
+  --shadow-xl: 0 20px 60px rgba(0, 0, 0, 0.65);
+  --logo-2: #bb9af7;
+  --c-selection: rgba(122, 162, 247, 0.3);
+  --c-input: #16161e;
+  --c-scroll: #2f3549;
+  --c-scroll-hover: #414868;
+  --neon-1: #7dcfff; /* cyan sign */
+  --neon-2: #bb9af7; /* magenta sign */
+  --neon-3: #ff9e64; /* orange lantern */
+  --glow: 0.9; /* how strongly neon glows; daylight turns it down */
+  --art-sky: #1a1b26;
+  --art-far: #232637; /* far towers */
+  --art-near: #16161e; /* near towers */
+  --art-edge: #2f3549;
+  --art-window: #e0af68;
+  --art-window-2: #7dcfff;
+  --art-moon: #c0caf5;
+  --art-rain: rgba(125, 207, 255, 0.35);
+  --art-rail: #414868;
+  --art-train: #24283b;
+  color-scheme: dark;
+}
+
+:root[data-theme='tokyo-night'][data-mode='light'] {
+  --ink: #3760bf;
+  --bg: #e1e2e7;
+  --side: #d5d6db;
+  --panel: #ebecf0;
+  --panel-2: #dcdee3;
+  --hover: #cfd1d8;
+  --border: #c4c8da;
+  --text: #343b58;
+  --dim: #6172b0;
+  --accent: #2e7de9;
+  --ok: #587539;
+  --warn: #8c6c3e;
+  --bad: #f52a65;
+  --ok-bg: #d8e3cf;
+  --warn-bg: #ece2d2;
+  --bad-bg: #f5d5df;
+  --on-accent: #ffffff;
+  --code-bg: #e9e9ed;
+  --danger-edge: #eba2b6;
+  --edge-strong: #848cb5;
+  --accent-soft: rgba(46, 125, 233, 0.1);
+  --user-bubble: #d3d9ee;
+  --overlay: rgba(225, 226, 231, 0.75);
+  --scrim: rgba(52, 59, 88, 0.3);
+  --log-bg: rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 4px 20px rgba(52, 59, 88, 0.08);
+  --shadow-lg: 0 12px 36px rgba(52, 59, 88, 0.14);
+  --shadow-xl: 0 20px 56px rgba(52, 59, 88, 0.2);
+  --logo-2: #9854f1;
+  --c-selection: rgba(46, 125, 233, 0.2);
+  --c-input: #f2f2f5;
+  --c-scroll: #c4c8da;
+  --c-scroll-hover: #a1a6c5;
+  --neon-1: #007197;
+  --neon-2: #9854f1;
+  --neon-3: #b15c00;
+  --glow: 0.25;
+  --art-sky: #e1e2e7;
+  --art-far: #c4c8da;
+  --art-near: #a1a6c5;
+  --art-edge: #848cb5;
+  --art-window: #e9e9ed;
+  --art-window-2: #b6bfe2;
+  --art-moon: #f2f2f5;
+  --art-rain: rgba(55, 96, 191, 0.25);
+  --art-rail: #848cb5;
+  --art-train: #6172b0;
+  color-scheme: light;
+}
+
+/* A clean sans for text, a mono for the neon bits (Cascadia ships with Windows Terminal). */
+[data-theme='tokyo-night'] { --font-display: 'Cascadia Code', 'JetBrains Mono', 'Consolas', ui-monospace, monospace; }
+[data-theme='tokyo-night'] ::selection { background: var(--c-selection); color: var(--text); }
+
+/* Neon text: colored light with a soft glow, strong at night and faint by day. */
+[data-theme='tokyo-night'] .neon-text {
+  color: var(--neon-1);
+  text-shadow: 0 0 calc(6px * var(--glow)) var(--neon-1), 0 0 calc(14px * var(--glow)) var(--neon-1);
+}
+
+/* Shapes: slightly squarer than default, like signs and screens */
+[data-theme='tokyo-night'] .card,
+[data-theme='tokyo-night'] .feature-card,
+[data-theme='tokyo-night'] .folder-choice,
+[data-theme='tokyo-night'] .dl-row,
+[data-theme='tokyo-night'] .setup-pc,
+[data-theme='tokyo-night'] .no-models,
+[data-theme='tokyo-night'] .media-progress,
+[data-theme='tokyo-night'] .update-box,
+[data-theme='tokyo-night'] .confirm,
+[data-theme='tokyo-night'] .loading-card,
+[data-theme='tokyo-night'] .model-pop,
+[data-theme='tokyo-night'] .search-modal { border-radius: 8px; }
+[data-theme='tokyo-night'] .feature-card.on,
+[data-theme='tokyo-night'] .folder-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+
+/* The message box lights up like a sign when you type in it. */
+[data-theme='tokyo-night'] .composer { border-radius: 12px; transition: border-color 0.2s, box-shadow 0.3s; }
+[data-theme='tokyo-night'] .composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--accent-soft), 0 0 calc(22px * var(--glow)) rgba(122, 162, 247, 0.28);
+}
+
+/* Sidebar: the active item gets a neon bar on its left edge */
+[data-theme='tokyo-night'] .nav-item,
+[data-theme='tokyo-night'] .recent { border-radius: 6px; }
+[data-theme='tokyo-night'] .nav-item.active,
+[data-theme='tokyo-night'] .recent.active {
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--accent), inset 6px 0 calc(10px * var(--glow)) -6px var(--accent);
+}
+[data-theme='tokyo-night'] .brand {
+  font-family: var(--font-display); font-weight: 600; letter-spacing: 1px;
+  display: inline-flex; align-items: center; gap: 9px;
+}
+
+/* Messages: your messages are a cool panel with a gradient edge (blue to magenta). */
+[data-theme='tokyo-night'] .msg.user {
+  border-radius: 10px 10px 3px 10px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(var(--user-bubble), var(--user-bubble)) padding-box,
+    linear-gradient(135deg, var(--border) 60%, var(--accent), var(--logo-2)) border-box;
+  border-color: transparent;
+}
+[data-theme='tokyo-night'] .md :not(pre) > code { border-radius: 4px; color: var(--neon-1); }
+[data-theme='tokyo-night'] .md pre { border-radius: 8px; border: 1px solid var(--border); }
+[data-theme='tokyo-night'] .md a { color: var(--neon-1); }
+[data-theme='tokyo-night'] .md blockquote { border-left-color: var(--logo-2); }
+[data-theme='tokyo-night'] .md h1,
+[data-theme='tokyo-night'] .md h2,
+[data-theme='tokyo-night'] .md h3 { color: var(--accent); }
+[data-theme='tokyo-night'] .md strong { color: var(--text); }
+
+/* Buttons */
+[data-theme='tokyo-night'] .primary,
+[data-theme='tokyo-night'] .ghost,
+[data-theme='tokyo-night'] .danger,
+[data-theme='tokyo-night'] .chip,
+[data-theme='tokyo-night'] .chip-select,
+[data-theme='tokyo-night'] .get-it { border-radius: 6px; }
+[data-theme='tokyo-night'] .primary { transition: box-shadow 0.2s, filter 0.2s; }
+[data-theme='tokyo-night'] .primary:hover:not(:disabled) { box-shadow: 0 0 calc(16px * var(--glow)) rgba(122, 162, 247, 0.45); }
+[data-theme='tokyo-night'] .send,
+[data-theme='tokyo-night'] .mic { border-radius: 8px; }
+[data-theme='tokyo-night'] .pill,
+[data-theme='tokyo-night'] .tag { border-radius: 4px; }
+
+/* Headings: a mono with a short neon underline, like a station sign */
+[data-theme='tokyo-night'] .greet { font-weight: 500; letter-spacing: -0.5px; }
+[data-theme='tokyo-night'] .page h3,
+[data-theme='tokyo-night'] .settings-section h3 {
+  font-family: var(--font-display); font-weight: 600; font-size: 15px; letter-spacing: 0.4px;
+}
+[data-theme='tokyo-night'] .settings-section h3::after {
+  content: ''; display: block; width: 26px; height: 2px; margin-top: 6px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--logo-2));
+  box-shadow: 0 0 calc(8px * var(--glow)) var(--accent);
+}
+
+/* Inputs */
+[data-theme='tokyo-night'] .page input,
+[data-theme='tokyo-night'] .project-side textarea,
+[data-theme='tokyo-night'] .model-choice,
+[data-theme='tokyo-night'] .feature-model select,
+[data-theme='tokyo-night'] .voice-grid select { background: var(--c-input); border-radius: 6px; }
+
+/* Progress bars: a neon tube (blue into magenta) with a light running along it */
+[data-theme='tokyo-night'] .bar { height: 5px; border-radius: 3px; }
+[data-theme='tokyo-night'] .bar-fill {
+  position: relative; overflow: hidden;
+  background: linear-gradient(90deg, var(--accent), var(--logo-2));
+  box-shadow: 0 0 calc(10px * var(--glow)) var(--accent);
+}
+[data-theme='tokyo-night'] .bar-fill::after {
+  content: ''; position: absolute; inset: 0; width: 40px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: tn-run 1.8s linear infinite;
+}
+[data-theme='tokyo-night'] .dl-row.done .bar-fill { background: var(--ok); box-shadow: none; }
+[data-theme='tokyo-night'] .dl-row.done .bar-fill::after,
+[data-theme='tokyo-night'] .bar-fill.bad::after { display: none; }
+[data-theme='tokyo-night'] .bar-fill.bad { background: var(--bad); box-shadow: none; }
+@keyframes tn-run { from { transform: translateX(-40px); } to { transform: translateX(800px); } }
+
+/* Spinner: a cyan and magenta ring */
+[data-theme='tokyo-night'] .spinner { border-top-color: var(--neon-1); border-right-color: var(--neon-2); }
+
+/* Scrollbars: thin, and they glow on hover */
+[data-theme='tokyo-night'] ::-webkit-scrollbar { width: 10px; height: 10px; }
+[data-theme='tokyo-night'] ::-webkit-scrollbar-track { background: transparent; }
+[data-theme='tokyo-night'] ::-webkit-scrollbar-thumb { background: var(--c-scroll); border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+[data-theme='tokyo-night'] ::-webkit-scrollbar-thumb:hover { background: var(--c-scroll-hover); background-clip: padding-box; }
+
+/* The logo diamond becomes a neon outline (blue into magenta). */
+[data-theme='tokyo-night'] .logo {
+  background: none; border: 2.5px solid var(--accent); border-right-color: var(--logo-2); border-bottom-color: var(--logo-2);
+  box-shadow: 0 0 calc(12px * var(--glow)) var(--accent), inset 0 0 calc(8px * var(--glow)) var(--logo-2);
+  border-radius: 7px;
+}
+
+/* Theme GIFs: framed like a little screen */
+[data-theme='tokyo-night'] .outchat-gif img,
+[data-theme='tokyo-night'] .reaction-gif,
+[data-theme='tokyo-night'] .greeting-gif { border-radius: 8px; }
+
+/* ---------- Drawings (src/ThemeArt.jsx) ---------- */
+/* Home: the skyline sits in the top-right corner, like the other themes' art. */
+.tokyo-art { opacity: 0.95; }
+[data-mode='light'] .tokyo-art { opacity: 0.85; }
+.tokyo-art .win { animation: tn-win 7s steps(1) infinite; }
+.tokyo-art .rain line { animation: tn-rain 0.9s linear infinite; }
+.tokyo-art .sign { animation: tn-flicker 6s linear infinite; }
+.tokyo-art .sign-2 { animation: tn-flicker 9s linear infinite reverse; }
+.tokyo-art .neon { filter: drop-shadow(0 0 calc(3px * var(--glow)) currentColor) drop-shadow(0 0 calc(8px * var(--glow)) currentColor); }
+.tokyo-art .blink { animation: tn-blink 2.4s steps(1) infinite; }
+.tokyo-art .home-train { animation: tn-home-train 24s linear infinite; }
+@keyframes tn-home-train { 0% { transform: translateX(-140px); } 40%, 100% { transform: translateX(400px); } }
+@keyframes tn-win { 0%, 62% { opacity: 1; } 63%, 88% { opacity: 0.15; } 89% { opacity: 1; } }
+@keyframes tn-rain { from { transform: translate(0, -24px); } to { transform: translate(-6px, 24px); } }
+@keyframes tn-flicker {
+  0%, 40%, 44%, 46%, 100% { opacity: 1; }
+  42%, 45% { opacity: 0.35; }
+}
+@keyframes tn-blink { 0%, 50% { opacity: 1; } 51% { opacity: 0.1; } }
+/* Narrow windows: the skyline becomes a faint band along the top instead of disappearing. */
+@media (max-width: 860px) {
+  [data-theme='tokyo-night'] .home-art.tokyo-art { display: block; width: 100%; max-width: 100%; opacity: 0.32; }
+}
+
+/* Sidebar: the brand's neon sign, and a strip of skyline above Settings with a train going by. */
+.tn-sign {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 5px;
+  font-family: 'Yu Gothic UI', 'Meiryo', var(--font-display); font-size: 13px; font-weight: 700; line-height: 1;
+  color: var(--neon-2); border: 1.5px solid var(--neon-2);
+  text-shadow: 0 0 calc(5px * var(--glow)) var(--neon-2), 0 0 calc(12px * var(--glow)) var(--neon-2);
+  box-shadow: 0 0 calc(8px * var(--glow)) var(--neon-2), inset 0 0 calc(6px * var(--glow)) var(--neon-2);
+  animation: tn-flicker 8s linear infinite;
+}
+.tn-strip { display: block; width: 100%; height: 34px; margin: 2px 0 4px; pointer-events: none; opacity: 0.9; }
+.tn-strip .train { animation: tn-train 26s linear infinite; }
+.tn-strip .win { animation: tn-win 9s steps(1) infinite; }
+@keyframes tn-train { 0% { transform: translateX(-90px); } 45%, 100% { transform: translateX(280px); } }
+
+/* While a reply is being written: a little train runs along under it instead of the blinking bar. */
+.tn-typing { display: inline-block; width: 84px; height: 18px; vertical-align: middle; overflow: visible; }
+.tn-typing .train { animation: tn-shuttle 2.4s ease-in-out infinite alternate; }
+.tn-typing .win { animation: tn-blink 0.8s steps(1) infinite; }
+@keyframes tn-shuttle { from { transform: translateX(0); } to { transform: translateX(26px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tokyo-art *, .tn-strip *, .tn-typing *, .tn-sign, [data-theme='tokyo-night'] .bar-fill::after { animation: none !important; }
+}

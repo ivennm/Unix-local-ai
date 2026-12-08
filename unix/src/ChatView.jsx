@@ -9,9 +9,11 @@ import { mediaUrl, mediaToGif, showMedia, openMedia, canShowMedia, canSaveMedia,
 import { speak, stopSpeaking, onSpeechState } from './speech.js'
 import { SpeakerIcon, StopIcon, UndoIcon, TerminalIcon, TrashIcon } from './Icons.jsx'
 import { ReactionGif } from './GifViews.jsx'
+import { findGif } from './themeGifs.js'
 import { WebSteps, WebSources } from './WebSearch.jsx'
 import { MessageFiles, FileSteps } from './Attachments.jsx'
 import { mathDollars } from './mathText.js'
+import { TypingMark } from './ThemeArt.jsx'
 
 // How close to the bottom (px) still counts as "at the bottom" for auto-scroll.
 const FOLLOW_SLACK = 48
@@ -87,7 +89,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                           the model loads. Please wait…
                         </div>
                       )}
-                      <span className="cursor">▍</span>
+                      <TypingMark />
                     </>
                   )
                 )}
@@ -98,7 +100,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 {m.stopped && <div className="meta">Stopped</div>}
                 {m.gif && reactions && m.gif.theme === reactions.theme && (
                   <ReactionGif
-                    path={reactions.gifs.find((g) => g.file === m.gif.file)?.path}
+                    path={findGif(reactions.gifs, m.gif.file)?.path}
                     onLoad={() => isLast && toBottom()}
                   />
                 )}

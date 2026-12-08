@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BrandMark } from './ThemeArt.jsx'
+import { BrandMark, SideArt } from './ThemeArt.jsx'
 import { MobileModeSwitch } from './MobileMode.jsx'
 import { isRemote } from './storage.js'
 import {
@@ -333,6 +333,7 @@ export default function Sidebar({
         </div>
       </div>
 
+      <SideArt />
       {gif}
 
       {!isRemote && <MobileModeSwitch className="nav-item" on={mobileMode} onChange={onMobileMode} />}

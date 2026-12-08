@@ -109,13 +109,17 @@ function Welcome({ onNext }) {
 function Features({ hw, info, picked, setPicked, onBack, onNext }) {
   const cap = capacity(hw)
   const existing = useMemo(() => new Set((info?.existing?.models || []).map(norm)), [info])
-  const toggle = (id, modelId) =>
+  // An opt-in feature (Experimental) shows its warning before it's ticked.
+  const toggle = (id, modelId) => {
+    const f = FEATURES.find((x) => x.id === id)
+    if (f?.optIn && !picked[id] && !window.confirm(`${f.label}\n\n${f.warning}\n\nTurn it on?`)) return
     setPicked((p) => {
       const n = { ...p }
       if (n[id]) delete n[id]
       else n[id] = modelId
       return n
     })
+  }
   const choose = (id, modelId) => setPicked((p) => ({ ...p, [id]: modelId }))
   const models = pickedModels(picked)
   const totalGb = models.filter((m) => !existing.has(norm(m.model))).reduce((s, m) => s + (m.sizeGb || 0), 0)
@@ -160,6 +164,7 @@ function Features({ hw, info, picked, setPicked, onBack, onNext }) {
                   {on && chosen && !chosen.verified && <span className="tag">Experimental</span>}
                 </div>
                 <div className="dim small">{f.description}</div>
+                {f.optIn && on && <div className="small bad">{f.warning}</div>}
                 {f.available && !rec && hw && <div className="small reason">{unsupportedText(f.id, hw)}</div>}
                 {f.available && chosen && rec && (
                   <div className="small feature-model">
@@ -234,7 +239,7 @@ function Folder({ info, picked, modelsDir, setModelsDir, onBack, onNext }) {
     api.modelsOnDisk(dir).then((names) => setOnDisk(names.map(norm)))
   }, [dir])
 
-  const needGb = models.filter((m) => !onDisk.includes(norm(m.model))).reduce((s, m) => s + (m.sizeGb || 0), 0)
+  const needGb = models.filter((m) => !onDisk.includes(norm(m.model))).reduce((s, m) => s + (m.installGb || m.sizeGb || 0), 0)
   const runtimeGb = info?.runtime?.installed ? 0 : RUNTIME_GB
   // Image/video models need ComfyUI (2.1 GB download, 4.5 GB unpacked), fetched with the first such model.
   const comfyGb = models.some((m) => m.comfy) && !info?.comfyRuntime?.installed ? 2.1 : 0

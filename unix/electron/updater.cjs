@@ -54,9 +54,13 @@ function createUpdater({ onStatus }) {
     }
   }
 
-  // Quits (engines stop as usual), runs the installer silently, then starts the new version.
+  // Quits (engines stop as usual), runs the installer silently, then starts the new version. A moment later, so
+  // the answer still reaches a phone that asked for it.
   function install() {
-    autoUpdater.quitAndInstall(true, true)
+    if (status.state !== 'ready') return { ok: false, error: 'The update isn’t downloaded yet.' }
+    set({ state: 'installing' })
+    setTimeout(() => autoUpdater.quitAndInstall(true, true), 800)
+    return { ok: true }
   }
 
   return { check, download: downloadUpdate, install, getStatus: () => status }

@@ -77,7 +77,8 @@ const remember = (k, v) => localStorage.setItem(k, JSON.stringify(v))
 
 function greeting() {
   const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+  // Same hours as the theme GIFs' time of day (period() in src/themeGifs.js): evening starts at 5 pm.
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
 export default function App() {
@@ -326,9 +327,11 @@ export default function App() {
     // Prefer a feature the user picked in setup/Settings: an unpicked one can also show as installed
     // when it shares a model with a picked one (Coding falls back to General chat's Gemma 4).
     const picked = appSettings?.features || {}
-    const ready = states.filter((s) => s.state === 'installed')
+    // An opt-in feature (Experimental) is never picked for the user, only chosen in the model menu.
+    const optInModels = new Set(states.filter((s) => s.feature.optIn && s.installedEntry).map((s) => s.installedEntry.model.toLowerCase()))
+    const ready = states.filter((s) => s.state === 'installed' && !s.feature.optIn)
     const first = ready.find((s) => picked[s.feature.id] === s.installedEntry.id) || ready[0]
-    const next = first?.installedEntry.model || installed[0]?.name || null
+    const next = first?.installedEntry.model || installed.find((m) => !optInModels.has(m.name.toLowerCase()))?.name || null
     if (next !== model) {
       setModel(next)
       setFeatureId(first ? first.feature.id : null)

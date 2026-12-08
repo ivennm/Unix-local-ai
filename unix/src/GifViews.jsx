@@ -1,7 +1,7 @@
 // Theme GIFs on screen (picking rules are in themeGifs.js).
 import { useEffect, useRef, useState } from 'react'
 import { mediaUrl } from './ollama.js'
-import { chooseOutchat, greetingGif, OUTCHAT_EVERY } from './themeGifs.js'
+import { chooseOutchat, greetingGif, findGif, OUTCHAT_EVERY } from './themeGifs.js'
 import { useLoopingGif } from './gifLoop.js'
 
 // Dev browser preview serves GIFs over http (vite.config.js); the app reads them from disk.
@@ -18,11 +18,16 @@ export function OutchatGif({ gifs, busy }) {
   const gifsRef = useRef(gifs)
   gifsRef.current = gifs
 
-  // New pick when the folder's contents change (keep the current one if it's still there), and every 15 min.
+  // New pick when the folder's contents change (keep the current one, or its twin after a light/dark
+  // switch, if it's still there), and every 15 min.
   useEffect(() => {
-    setIdle((cur) => (cur && gifsRef.current.some((g) => g.file === cur.file) ? cur : chooseOutchat(gifsRef.current)))
+    setIdle((cur) => (cur && findGif(gifsRef.current, cur.file)) || chooseOutchat(gifsRef.current))
     const t = setInterval(() => setIdle((cur) => chooseOutchat(gifsRef.current, { current: cur?.file })), OUTCHAT_EVERY)
     return () => clearInterval(t)
+  }, [key])
+
+  useEffect(() => {
+    setBusyGif((cur) => (cur ? findGif(gifsRef.current, cur.file) : cur))
   }, [key])
 
   useEffect(() => {
@@ -43,7 +48,7 @@ export function GreetingGif({ gifs }) {
   const [g, setG] = useState(() => greetingGif(gifs))
   const key = filesKey(gifs)
   useEffect(() => {
-    setG((cur) => (cur && gifs.some((x) => x.file === cur.file) ? cur : greetingGif(gifs)))
+    setG((cur) => (cur && findGif(gifs, cur.file)) || greetingGif(gifs))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   if (!g) return null

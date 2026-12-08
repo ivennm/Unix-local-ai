@@ -1,6 +1,7 @@
 // Model files: what's in a models folder, and downloading models through Ollama's /api/pull.
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const { importParts } = require('./ggufParts.cjs')
 
 // Ollama model names found in a models folder, read from its manifest files.
 // Used only to show "already installed" before Ollama runs; once it runs, /api/tags is the truth.
@@ -37,7 +38,9 @@ async function listModelsOnDisk(dir) {
  * One download at a time (they share the same connection), queued.
  * Snapshot per model: { state: 'queued' | 'downloading' | 'done' | 'error' | 'cancelled', status, completed, total, error }
  */
-function createPuller({ url, onChange, onPendingChange }) {
+// getEntry(model) → the catalog entry, for models published as split GGUF files (entry.ggufParts), which
+// are downloaded and imported by ggufParts.cjs instead of /api/pull. getModelsDir() → where the parts go.
+function createPuller({ url, onChange, onPendingChange, getEntry = () => null, getModelsDir = () => null }) {
   const jobs = new Map()
   const queue = []
   let active = null
@@ -108,6 +111,12 @@ function createPuller({ url, onChange, onPendingChange }) {
 
   // Streams NDJSON: {status, digest, total, completed}. A model has several layers; sum them.
   async function pullOne(model, job, signal) {
+    const entry = getEntry(model)
+    if (entry?.ggufParts) {
+      const modelsDir = getModelsDir()
+      if (!modelsDir) throw new Error('Choose a models folder first.')
+      return importParts({ entry, ollamaUrl: url, modelsDir, job, emit, signal })
+    }
     const r = await fetch(`${url}/api/pull`, {
       method: 'POST',
       body: JSON.stringify({ model, stream: true }),

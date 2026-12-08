@@ -47,6 +47,16 @@ export const THEMES = [
       light: { background: '#f3f1ee', swatches: ['#f3f1ee', '#fbfaf8', '#d63b86', '#8f8890', '#151315'] },
     },
   },
+  {
+    id: 'tokyo-night',
+    name: 'Tokyo Night',
+    defaultMode: 'dark',
+    description: 'A city after rain: navy night, neon blue and magenta, lit windows. Light mode is Tokyo Night Day.',
+    modes: {
+      dark: { background: '#1a1b26', swatches: ['#1a1b26', '#24283b', '#7aa2f7', '#bb9af7', '#7dcfff', '#e0af68'] },
+      light: { background: '#e1e2e7', swatches: ['#e1e2e7', '#ebecf0', '#2e7de9', '#9854f1', '#007197', '#343b58'] },
+    },
+  },
 ]
 
 export const MODES = ['light', 'dark']
