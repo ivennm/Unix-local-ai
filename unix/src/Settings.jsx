@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { isDesktop, isRemote, getSettings, pickFolder, setChatsDir, setImagesDir, openFolder } from './storage.js'
+import { isDesktop, isRemote, getSettings, pickFolder, setChatsDir, setImagesDir, setFilesDir, openFolder } from './storage.js'
 import { FolderIcon } from './Icons.jsx'
 import { MobileModeSwitch } from './MobileMode.jsx'
 import { MODELS, STATE_LABELS, capacity, fits } from './modelState.js'
@@ -21,6 +21,8 @@ import { shortName } from './Composer.jsx'
 import { VOICES, speak, stopSpeaking } from './speech.js'
 import { THEMES, applyTheme, savedMode, useThemeState } from './themes.js'
 import { useGifPrefs, setGifPrefs, openThemeGifs } from './themeGifs.js'
+import { InternetSettings } from './WebSearch.jsx'
+import BackupSettings from './Backups.jsx'
 
 const SPACE_MARGIN_GB = 2
 const lower = (s) => String(s || '').toLowerCase()
@@ -46,6 +48,7 @@ export default function Settings({
   focus, // feature id or 'models': scroll there (from the picker's "Get it")
   mobileMode,
   onMobileMode,
+  webStatus, // web search (Settings → Internet), PC only
 }) {
   const [s, setS] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -67,7 +70,12 @@ export default function Settings({
   }, [focus])
 
   async function change(kind) {
-    const dir = await pickFolder(kind === 'chats' ? 'Where should chats be saved?' : 'Where should generated images be saved?')
+    const dir = await pickFolder(
+      {
+        chats: 'Where should chats be saved?',
+        files: 'Where should attached files be kept?',
+      }[kind] || 'Where should generated images be saved?'
+    )
     if (!dir) return
     setBusy(true)
     setMsg('')
@@ -76,6 +84,9 @@ export default function Settings({
         setS(await setChatsDir(dir))
         await onChatsMoved()
         setMsg('Chats now save to the new folder. Existing chats were copied there; the old copies were left in place.')
+      } else if (kind === 'files') {
+        setS(await setFilesDir(dir))
+        setMsg('New attachments will be kept in the new folder. Earlier ones stay where they are and still open.')
       } else {
         setS(await setImagesDir(dir))
         setMsg('Generated images will save to the new folder.')
@@ -129,6 +140,8 @@ export default function Settings({
 
       <VoiceSettings prefs={voicePrefs} onPrefs={onVoicePrefs} ttsReady={ttsReady} sttReady={sttReady} />
 
+      {isDesktop && <InternetSettings status={webStatus} />}
+
       <section className="card settings-section">
         <h3>Storage</h3>
         {!isDesktop && (
@@ -151,8 +164,17 @@ export default function Settings({
           disabled={!isDesktop || busy}
           onChange={() => change('images')}
         />
+        <FolderRow
+          label="Attached files"
+          hint="Copies of the files and photos you add to chats. The originals are never changed. Deleting a chat deletes its copies."
+          path={s?.filesDir}
+          disabled={!isDesktop || busy}
+          onChange={() => change('files')}
+        />
         {msg && <p className="dim small">{msg}</p>}
       </section>
+
+      {isDesktop && !isRemote && <BackupSettings onRestored={onChatsMoved} />}
 
       <About />
     </div>
@@ -297,7 +319,8 @@ function About() {
     <section className="card settings-section">
       <h3>About</h3>
       <p className="small">
-        Unix {about ? `v${about.version}` : ''} · runs AI models on this PC. Nothing you type leaves it.
+        Unix {about ? `v${about.version}` : ''} · runs AI models on this PC. Nothing you type leaves it, except the
+        search words the AI writes when web search is on.
       </p>
       <UpdateBox />
       <p className="dim small">

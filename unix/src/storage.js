@@ -107,6 +107,19 @@ export async function saveProjects(projects) {
   LS.set('unix.projects', projects)
 }
 
+// Sidebar folders: [{ id, name, createdAt, password?: { salt, hash } }]. Chats point to one with folderId.
+export async function loadFolders() {
+  if (api) return (await api.listFolders?.()) || []
+  if (isRemote) return pc('GET', '/folders').catch(() => [])
+  return LS.get('unix.folders', [])
+}
+
+export async function saveFolders(folders) {
+  if (api) return api.saveFolders?.(folders)
+  if (isRemote) return pc('PUT', '/folders', folders)
+  LS.set('unix.folders', folders)
+}
+
 // { chatsDir, imagesDir } on desktop; nulls in the browser.
 export async function getSettings() {
   if (api) return api.getSettings()
@@ -117,7 +130,13 @@ export const pickFolder = (title) => api?.pickFolder(title)
 // Copies existing chats/projects into the new folder (never deletes the old copy), then switches.
 export const setChatsDir = (dir) => api?.setChatsDir(dir)
 export const setImagesDir = (dir) => api?.setImagesDir(dir)
+// Attachments from now on; earlier ones stay where they were and keep working.
+export const setFilesDir = (dir) => api?.setFilesDir(dir)
 export const openFolder = (dir) => api?.openFolder(dir)
+// Backup chats (electron/backups.cjs): deleted chats, kept until deleted in Settings. PC only.
+export const listBackups = () => (api?.listBackups ? api.listBackups() : Promise.resolve(null))
+export const deleteBackups = (ids) => api?.deleteBackups(ids)
+export const restoreBackup = (id) => api?.restoreBackup(id)
 
 export function titleFrom(text) {
   const t = text.replace(/\s+/g, ' ').trim()

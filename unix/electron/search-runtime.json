@@ -1,0 +1,24 @@
+{
+  "_readme": "The private search engine (SearXNG) Unix downloads the first time web search is turned on. Python: python.org's embeddable build (sha256 from the downloaded file). SearXNG: a commit archive from GitHub (pick a commit from github.com/searxng/searxng/commits/master, download https://github.com/searxng/searxng/archive/<commit>.zip twice and check the sha256 matches). pip: the wheel from pypi.org/project/pip (sha256 from pypi.org/pypi/pip/json). After moving to a newer commit, regenerate searxng-requirements.txt from that commit's requirements.txt (pip freeze in a test install, then pip download --only-binary=:all: --no-deps and hash each wheel) and re-check the engine list in searxng.cjs.",
+  "version": "2026.12.06-41017942",
+  "python": {
+    "version": "3.14.10",
+    "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip",
+    "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+    "sizeBytes": 12619664
+  },
+  "pip": {
+    "version": "26.3",
+    "url": "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl",
+    "sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13",
+    "sizeBytes": 1950951
+  },
+  "searxng": {
+    "commit": "41017942909eb759cf3f0ed820d7b8001582ef0a",
+    "url": "https://github.com/searxng/searxng/archive/41017942909eb759cf3f0ed820d7b8001582ef0a.zip",
+    "sha256": "3d57d0f96b5e04f4b153bf2dee57abd295e1e62cfe6ad78117cca0760aa5a5e9",
+    "sizeBytes": 7647654
+  },
+  "packagesBytes": 24536678,
+  "sizeBytes": 110000000
+}

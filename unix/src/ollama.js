@@ -45,9 +45,10 @@ export const showMedia = (p) => api?.showMedia(p)
 export const openMedia = (p) => (api ? api.openMedia(p) : remote && window.open(mediaUrl(p), '_blank'))
 // Phone or Mac: save a generated file onto the device. Images and GIFs open the share sheet (Save Image puts
 // them in Photos). Videos, and browsers without file sharing, download the file instead (iPhone: Files app).
-export const canSaveMedia = !!remote
+export const canSaveMedia = !!(api || remote)
 const MEDIA_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' }
 export async function saveMedia(p) {
+  if (api) return api.saveFileAs(p) // PC: Save a copy
   const name = String(p).split(/[\\/]/).pop()
   const type = MEDIA_TYPES[name.split('.').pop().toLowerCase()] || 'application/octet-stream'
   if (type.startsWith('image/') && navigator.canShare) {
@@ -75,7 +76,38 @@ export const transcribe = (wav) => (pc ? pc.transcribe(wav) : Promise.resolve(de
 export const speakText = (text, opts) => (pc ? pc.speak(text, opts) : Promise.resolve(desktopOnly))
 export const stopVoice = () => pc?.stopVoice()
 
-// URL the page can load a generated file from (images folder only): served by main.cjs in the desktop app,
+// Attachments (electron/files.cjs): stored on the PC, from the PC window or a phone.
+export const saveFile = (name, bytes) => (pc ? pc.saveFile({ name, bytes }) : Promise.resolve(desktopOnly))
+export const removeFiles = (paths) => (pc && paths?.length ? pc.removeFiles(paths) : Promise.resolve())
+export const canShowFile = !!api
+export const showFile = (p) => api?.showFile(p)
+export const openFile = (p) => (api ? api.openFile(p) : remote && window.open(mediaUrl(p), '_blank'))
+
+// Finished files (src/makeFiles.js): stored on the PC, in Files\output or the project's working folder.
+export const saveOutput = (name, bytes, projectId = null) =>
+  pc ? pc.saveOutput({ name, bytes, projectId }) : Promise.resolve(desktopOnly)
+export const makePdf = (name, html, projectId = null) =>
+  pc ? pc.makePdf({ name, html, projectId }) : Promise.resolve(desktopOnly)
+// Download any Unix file: on the PC "Save a copy" (pick where), on a phone or Mac the browser's download.
+// name: the name to save it under (attachments are stored as <id>-<name>).
+export async function downloadFile(p, name) {
+  const fileName = name || String(p).split(/[\\/]/).pop()
+  if (api) return api.saveFileAs(p, fileName)
+  const a = document.createElement('a')
+  a.href = `${mediaUrl(p)}&download=1&name=${encodeURIComponent(fileName)}`
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  return { ok: true }
+}
+
+// Working folders (electron/workspace.cjs). name: get | list | read | write | edit | mkdir | delete | undo | run | stop
+// (PC and phone) and choose | create | clear | open (PC only).
+export const workspace = (name, ...args) => (pc ? pc.workspace(name, ...args) : Promise.resolve(desktopOnly))
+export const onWorkspaceOutput = (cb) => (pc ? pc.onWorkspaceOutput(cb) : () => {})
+
+// URL the page can load a generated file or an attachment from: served by main.cjs in the desktop app,
 // by the gateway on a phone.
 export const mediaUrl = (p) =>
   remote ? `/__unix/media?path=${encodeURIComponent(p)}` : `unix-media://file/?path=${encodeURIComponent(p)}`
@@ -121,8 +153,23 @@ export async function preloadModel(model, num_ctx) {
   if (!r.ok) throw new Error(await errorText(r))
 }
 
+// Web search (electron/searxng.cjs + electron/search.cjs). Desktop app, or the PC from a phone. Never throw.
+const webOff = { ok: false, error: 'Web search runs on the PC, in the desktop app.' }
+export const webSearch = (args) => (pc?.webSearch ? pc.webSearch(args) : Promise.resolve(webOff))
+export const webOpen = (url) => (pc?.webOpen ? pc.webOpen(url) : Promise.resolve(webOff))
+export const getWebStatus = () => (pc?.webStatus ? pc.webStatus() : Promise.resolve(null))
+export const onWebStatus = (cb) => (pc?.onWebStatus ? pc.onWebStatus(cb) : () => {})
+// Settings → Internet (PC only).
+export const webInstall = () => (api ? api.webInstall() : Promise.resolve(desktopOnly))
+export const webSetEnabled = (on) => (api ? api.webSetEnabled(on) : Promise.resolve(desktopOnly))
+export const webSetEngines = (off) => api?.webSetEngines(off)
+export const webRestart = () => api?.webRestart()
+export const webOpenLog = () => api?.webOpenLog()
+export const webRemove = () => (api ? api.webRemove() : Promise.resolve(desktopOnly))
+
 // Stream a chat completion. onChunk receives {content, thinking} deltas.
-export async function streamChat({ model, messages, num_ctx, signal, onChunk }) {
+// tools: Ollama tool definitions (optional). The returned stats carry the model's toolCalls ([] if none).
+export async function streamChat({ model, messages, num_ctx, signal, onChunk, tools }) {
   const r = await fetch(`${BASE}/api/chat`, {
     method: 'POST',
     signal,
@@ -132,6 +179,7 @@ export async function streamChat({ model, messages, num_ctx, signal, onChunk }) 
       stream: true,
       keep_alive: '15m',
       options: { num_ctx },
+      ...(tools?.length ? { tools } : {}),
     }),
   })
   if (!r.ok) throw new Error(await errorText(r))
@@ -140,6 +188,7 @@ export async function streamChat({ model, messages, num_ctx, signal, onChunk }) 
   const decoder = new TextDecoder()
   let buf = ''
   let stats = null
+  const toolCalls = []
   for (;;) {
     const { value, done } = await reader.read()
     if (done) break
@@ -152,10 +201,11 @@ export async function streamChat({ model, messages, num_ctx, signal, onChunk }) 
       const j = JSON.parse(line)
       if (j.error) throw new Error(j.error)
       if (j.message) onChunk({ content: j.message.content || '', thinking: j.message.thinking || '' })
+      if (j.message?.tool_calls) toolCalls.push(...j.message.tool_calls)
       if (j.done) stats = j
     }
   }
-  return stats
+  return { ...stats, toolCalls }
 }
 
 // Reaction GIFs (src/themeGifs.js): when a message touches several topics, ask the loaded model which

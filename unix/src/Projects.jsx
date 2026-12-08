@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PlusIcon, FolderIcon, ChatIcon, BackIcon, TrashIcon } from './Icons.jsx'
+import { workspace } from './ollama.js'
+import { isDesktop } from './storage.js'
 
 const ago = (t) => {
   const s = (Date.now() - t) / 1000
@@ -86,6 +88,80 @@ export function ProjectsPage({ projects, chats, onCreate, onOpen }) {
   )
 }
 
+// A folder on the PC the AI can create and change files in for this project (files-plan.md, step 4). Chosen on the
+// PC only; a phone sees which folder it is.
+function WorkingFolder({ project, onUpdate }) {
+  const [dir, setDir] = useState(undefined)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    workspace('get', project.id).then((r) => setDir(r?.dir || null)).catch(() => setDir(null))
+  }, [project.id])
+  const act = async (name) => {
+    setError('')
+    const r = await workspace(name, project.id, project.name)
+    if (r?.ok) setDir(name === 'clear' ? null : r.dir)
+    else if (r && !r.canceled) setError(r.error || 'That didn’t work.')
+  }
+  const allowed = project.allowedCommands || []
+  return (
+    <div className="working-folder">
+      <h3>Working folder</h3>
+      <p className="dim small">
+        A folder on this PC where the AI can create and change files for this project. In Coding it can also build and run
+        apps there (it asks before running anything). Every change can be undone.
+      </p>
+      {dir === undefined ? null : dir ? (
+        <>
+          <div className="ws-path" title={dir}>
+            <FolderIcon width={15} height={15} /> <span>{dir}</span>
+          </div>
+          {isDesktop && (
+            <div className="row-btns">
+              <button className="ghost small-btn" onClick={() => act('open')}>
+                Open
+              </button>
+              <button className="ghost small-btn" onClick={() => act('choose')}>
+                Change…
+              </button>
+              <button
+                className="ghost small-btn"
+                onClick={() => confirm('Stop using this folder? Nothing in it is deleted.') && act('clear')}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+        </>
+      ) : isDesktop ? (
+        <div className="row-btns">
+          <button className="primary small-btn" onClick={() => act('create')}>
+            Create a new folder
+          </button>
+          <button className="ghost small-btn" onClick={() => act('choose')}>
+            Choose a folder…
+          </button>
+        </div>
+      ) : (
+        <p className="dim small">No folder yet. Choose one on the PC, on this project’s page.</p>
+      )}
+      {error && <p className="bad small">{error}</p>}
+      {allowed.length > 0 && (
+        <details className="allowed-cmds">
+          <summary className="small">Commands allowed without asking ({allowed.length})</summary>
+          {allowed.map((c) => (
+            <div key={c} className="allowed-cmd">
+              <code>{c}</code>
+              <button className="ghost small-btn" onClick={() => onUpdate({ allowedCommands: allowed.filter((x) => x !== c) })}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  )
+}
+
 export function ProjectPage({ project, chats, onBack, onUpdate, onDelete, onOpenChat, composer }) {
   const [instructions, setInstructions] = useState(project.instructions || '')
   const dirty = instructions !== (project.instructions || '')
@@ -123,6 +199,8 @@ export function ProjectPage({ project, chats, onBack, onUpdate, onDelete, onOpen
           <button className="primary" disabled={!dirty} onClick={() => onUpdate({ instructions })}>
             Save instructions
           </button>
+          <hr />
+          <WorkingFolder project={project} onUpdate={onUpdate} />
           <hr />
           <button
             className="danger"

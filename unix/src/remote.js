@@ -88,5 +88,19 @@ export const remote =
         transcribe: (wav) => call('voice:transcribe', wav),
         speak: (text, opts) => call('voice:speak', text, opts),
         stopVoice: () => call('voice:stop'),
+        webSearch: (args) => call('web:search', args),
+        webOpen: (url) => call('web:open', url),
+        webStatus: () => call('web:status'),
+        onWebStatus: (cb) => on('web:status', cb),
+        saveFile: (req) => call('files:save', req),
+        removeFiles: (paths) => call('files:remove', paths),
+        saveOutput: (req) => call('files:saveOutput', req),
+        makePdf: (req) => call('files:makePdf', req),
+        // The folder itself is picked on the PC; everything else works from the phone too.
+        workspace: (name, ...args) =>
+          ['choose', 'create', 'clear', 'open'].includes(name)
+            ? Promise.resolve({ ok: false, error: 'Choose the working folder on the PC.' })
+            : call(`workspace:${name}`, ...args),
+        onWorkspaceOutput: (cb) => on('workspace:output', cb),
       }
     : null

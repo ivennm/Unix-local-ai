@@ -21,7 +21,17 @@ import {
   onMediaProgress,
   askReactionGif,
   updateSettings,
+  getWebStatus,
+  onWebStatus,
+  workspace,
 } from './ollama.js'
+import { webInstructions, createWebToolset, chatWithWebSimple, withSources } from './webTools.js'
+import { chatWithTools, NoToolsError } from './agent.js'
+import { withAttachments, fileInstructions, createFileToolset } from './attachments.js'
+import { createDocToolset, docInstructions } from './makeFiles.js'
+import { createWorkspaceToolset, workspaceInstructions } from './workspaceTools.js'
+import FilePreview from './FilePreview.jsx'
+import { WebIntro } from './WebSearch.jsx'
 import { THEMES } from './themes.js'
 import { useTheme, useGifPrefs, useThemeGifs, initThemeGifs, chooseReaction, gifRef } from './themeGifs.js'
 import { OutchatGif, GreetingGif } from './GifViews.jsx'
@@ -34,6 +44,8 @@ import {
   deleteChat,
   loadProjects,
   saveProjects,
+  loadFolders,
+  saveFolders,
   newId,
   titleFrom,
   getSettings,
@@ -42,6 +54,8 @@ import {
 } from './storage.js'
 import Setup from './Setup.jsx'
 import Sidebar from './Sidebar.jsx'
+import FolderPassword from './FolderPassword.jsx'
+import { hashPassword, checkPassword } from './folderLock.js'
 import Composer, { shortName } from './Composer.jsx'
 import ChatView from './ChatView.jsx'
 import SearchModal from './SearchModal.jsx'
@@ -78,6 +92,10 @@ export default function App() {
   const [featureId, setFeatureId] = useState(() => load('unix.feature', null))
   const [chats, setChats] = useState({}) // id -> chat
   const [projects, setProjects] = useState([])
+  // Sidebar folders, and which password folders are unlocked in this session (forgotten when Unix closes).
+  const [folders, setFolders] = useState([])
+  const [unlockedFolders, setUnlockedFolders] = useState(() => new Set())
+  const [folderDialog, setFolderDialog] = useState(null) // { mode, id, then }
   const [view, setView] = useState({ name: 'home' })
   const [draftProject, setDraftProject] = useState(null)
   const [status, setStatus] = useState('idle') // idle | loading | generating
@@ -87,6 +105,10 @@ export default function App() {
   const firstReplyRef = useRef(true)
   const [warming, setWarming] = useState(false)
   const [error, setError] = useState('')
+  // The preview panel (src/FilePreview.jsx): the file shown beside the chat, or null.
+  const [preview, setPreview] = useState(null)
+  // A question for the user while a reply works in the working folder (run this command? delete this file?).
+  const approvalRef = useRef(null) // { resolve }
   const [gpu, setGpu] = useState(null)
   const [engine, setEngine] = useState({ state: 'starting' })
   const [searchOpen, setSearchOpen] = useState(false)
@@ -119,13 +141,32 @@ export default function App() {
   const unlessMobile =
     (fn) =>
     (...args) =>
-      mobileRef.current ? showMobileNotice() : fn(...args)
+      mobileRef.current
+        ? // From Settings, go back to the Mobile mode screen (it has the QR code); elsewhere just say why nothing opens.
+          view.name === 'settings'
+          ? setView({ name: 'home' })
+          : showMobileNotice()
+        : fn(...args)
   useEffect(() => {
     if (!mobileMode) setMobileNotice(false)
   }, [mobileMode])
+  // Web search (the globe): on/off is saved with each chat; a new chat starts the way the last one was set.
+  // webStatus comes from the PC: { enabled, installed, engine, engines, install } (null outside the app).
+  const [webStatus, setWebStatus] = useState(null)
+  const [draftWeb, setDraftWeb] = useState(() => load('unix.web', false))
+  const [webIntro, setWebIntro] = useState(false)
+  useEffect(() => {
+    getWebStatus().then((s) => s && s.ok !== false && setWebStatus(s))
+    return onWebStatus(setWebStatus)
+  }, [])
+  const webReady = !!(webStatus?.enabled && webStatus?.installed)
   const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
+  const viewRef = useRef(null)
+  viewRef.current = view
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
   // Theme GIFs (theme-gifs/<theme>/{inchat,outchat}): folders made for every theme on start.
   const theme = useTheme()
   const gifPrefs = useGifPrefs()
@@ -180,6 +221,12 @@ export default function App() {
   const ttsReady = states.some((s) => s.feature.id === 'tts' && s.state === 'installed')
   const voice = { ready: ttsReady, sid: voicePrefs.sid, speed: voicePrefs.speed }
   const chatList = useMemo(() => Object.values(chats).sort((a, b) => b.updatedAt - a.updatedAt), [chats])
+  // Chats in a folder that has a password and isn't unlocked: left out of Search, projects and the sidebar.
+  const lockedFolderIds = useMemo(
+    () => new Set(folders.filter((f) => f.password && !unlockedFolders.has(f.id)).map((f) => f.id)),
+    [folders, unlockedFolders]
+  )
+  const visibleChats = useMemo(() => chatList.filter((c) => !lockedFolderIds.has(c.folderId)), [chatList, lockedFolderIds])
 
   const reloadChats = useCallback(async () => {
     const list = await loadChats()
@@ -189,6 +236,7 @@ export default function App() {
   useEffect(() => {
     reloadChats().catch((e) => setError('Could not load chats: ' + e.message))
     loadProjects().then(setProjects).catch(() => {})
+    loadFolders().then(setFolders).catch(() => {})
   }, [reloadChats])
 
   // Phone or Mac (chats live on the PC): pick up chats made on another device whenever this tab comes back
@@ -201,6 +249,7 @@ export default function App() {
       if (document.visibilityState !== 'visible' || statusRef.current !== 'idle') return
       reloadChats().catch(() => {})
       loadProjects().then(setProjects).catch(() => {})
+      loadFolders().then(setFolders).catch(() => {})
     }
     document.addEventListener('visibilitychange', onShow)
     return () => document.removeEventListener('visibilitychange', onShow)
@@ -375,7 +424,8 @@ export default function App() {
   }
 
   // Send a message: continue the open chat, or start a new one (optionally inside a project).
-  function send(text, projectForNew = null) {
+  // files: attachments already stored on the PC by the composer ([{ name, path, kind, size }]).
+  function send(text, projectForNew = null, files = []) {
     if (status !== 'idle' || mobileMode) return false
     if (!engineReady) {
       setError('The AI engine is not running yet.')
@@ -398,12 +448,13 @@ export default function App() {
     const existing = view.name === 'chat' ? chatsRef.current[view.id] : null
     const base = existing || {
       id: newId(),
-      title: titleFrom(text),
+      title: titleFrom(text || files[0]?.name || 'Files'),
       projectId: projectForNew,
       createdAt: now,
       messages: [],
+      web: draftWeb,
     }
-    const history = [...base.messages, { role: 'user', content: text }]
+    const history = [...base.messages, { role: 'user', content: text, ...(files.length ? { files } : {}) }]
     const chat = {
       ...base,
       updatedAt: now,
@@ -422,17 +473,14 @@ export default function App() {
     setStatus('generating')
     setGenChatId(id)
     const project = projects.find((p) => p.id === chat.projectId)
-    const system = [
-      slot?.feature?.system,
-      project?.instructions && `Project "${project.name}" instructions:\n${project.instructions}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-    const apiMessages = [
-      ...(system ? [{ role: 'system', content: system }] : []),
-      // Image/video prompts and results aren't part of the conversation the text model sees.
-      ...history.filter((m) => !m.media && !m.kind).map(({ role, content }) => ({ role, content })),
-    ]
+    const num_ctx = slot?.num_ctx ?? DEFAULT_CTX
+    // The globe: search the web for this reply. Models marked tools:false in the catalog can't call tools: web
+    // search uses the simple mode for them, and attachments go in only as far as they fit.
+    const useWeb = !!chat.web && webReady
+    const toolsOn = slot?.tools !== false
+    const coding = (slot?.feature?.id || activeFeature) === 'coding'
+    // The project's working folder (set on the PC, on the project page), if it has one.
+    const wsDir = project && toolsOn ? (await workspace('get', project.id).catch(() => null))?.dir || null : null
 
     let reply = { role: 'assistant', content: '', thinking: '', model }
     setWarming(firstReplyRef.current)
@@ -441,19 +489,136 @@ export default function App() {
       setChats((cs) => (cs[id] ? { ...cs, [id]: { ...cs[id], messages: [...history, reply] } } : cs))
 
     const controller = new AbortController()
+    const signal = controller.signal
     abortRef.current = controller
-    try {
-      const stats = await streamChat({
-        model,
-        messages: apiMessages,
-        num_ctx: slot?.num_ctx ?? DEFAULT_CTX,
-        signal: controller.signal,
-        onChunk: ({ content, thinking }) => {
-          setWarming(false)
-          reply = { ...reply, content: reply.content + content, thinking: reply.thinking + thinking }
-          put()
-        },
+    const onUpdate = (patch) => {
+      setWarming(false)
+      reply = { ...reply, ...patch }
+      put()
+    }
+    // Files this reply made, and changes it made in the working folder (each can be undone).
+    let outputs = []
+    let changes = []
+    const onOutput = (file) => {
+      outputs = [...outputs, file]
+      onUpdate({ outputs })
+    }
+    const onChange = (c) => {
+      changes = [...changes, c]
+      onUpdate({ changes })
+    }
+    // Ask before running a command or deleting: a card in the reply; Stop counts as "no".
+    const ask = (q) =>
+      new Promise((resolve) => {
+        const finish = (answer) => {
+          approvalRef.current = null
+          signal.removeEventListener('abort', onAbort)
+          onUpdate({ approval: null })
+          resolve(answer)
+        }
+        const onAbort = () => finish('no')
+        signal.addEventListener('abort', onAbort, { once: true })
+        approvalRef.current = { resolve: finish }
+        onUpdate({ approval: q })
       })
+    // What the model read in attached files this reply (shown above the reply, like web searches).
+    let fileSteps = []
+    const onFileStep = (step, i) => {
+      if (i === undefined) {
+        fileSteps = [...fileSteps, step]
+        onUpdate({ fileSteps })
+        return fileSteps.length - 1
+      }
+      fileSteps = fileSteps.map((s, j) => (j === i ? { ...s, ...step } : s))
+      onUpdate({ fileSteps })
+      return i
+    }
+    try {
+      // Image/video prompts and results aren't part of the conversation the text model sees. Earlier replies keep
+      // the addresses of the pages they used, not the page text. Attachments: what fits goes in with the messages
+      // (text and images), the rest through the file tools (src/attachments.js).
+      const prepared = await withAttachments(
+        history
+          .filter((m) => !m.media && !m.kind)
+          .map((m) => ({ role: m.role, content: withSources(m), ...(m.files?.length ? { files: m.files } : {}) })),
+        { num_ctx, tools: toolsOn, onStep: onFileStep }
+      )
+      const fileTools = toolsOn && prepared.partial
+      const forms = prepared.files.some((f) => f.kind === 'pdf' && f.fields?.length)
+      const books = prepared.files.some((f) => f.kind === 'xlsx')
+      const build = (simple) => {
+        const system = [
+          slot?.feature?.system,
+          project?.instructions && `Project "${project.name}" instructions:\n${project.instructions}`,
+          prepared.files.length && fileInstructions(prepared.files, { tools: fileTools && !simple }),
+          useWeb && webInstructions({ simple }),
+          !simple && toolsOn && docInstructions({ hasFiles: prepared.files.length > 0, forms, books }),
+          !simple && wsDir && workspaceInstructions({ dir: wsDir, coding }),
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+        return [...(system ? [{ role: 'system', content: system }] : []), ...prepared.messages]
+      }
+      const userText = history[history.length - 1]?.content || ''
+      const plain = (messages) =>
+        streamChat({
+          model,
+          messages,
+          num_ctx,
+          signal,
+          onChunk: ({ content, thinking }) =>
+            onUpdate({ content: reply.content + content, thinking: reply.thinking + thinking }),
+        })
+      // Simple mode: no tool calling. Web search runs once for the user's words (if there are any).
+      const simple = () =>
+        useWeb && userText.trim()
+          ? chatWithWebSimple({ model, messages: build(true), num_ctx, signal, userText, onUpdate })
+          : plain(build(true))
+
+      const toolsets = []
+      if (toolsOn && useWeb) toolsets.push(createWebToolset({ num_ctx, signal, onWeb: (web) => onUpdate({ web }) }))
+      if (fileTools) toolsets.push(createFileToolset({ files: prepared.files, num_ctx, onStep: onFileStep }))
+      if (toolsOn) toolsets.push(createDocToolset({ files: prepared.files, projectId: wsDir ? project.id : null, onStep: onFileStep, onOutput, onChange }))
+      if (wsDir) {
+        toolsets.push(
+          createWorkspaceToolset({
+            projectId: project.id,
+            dir: wsDir,
+            coding,
+            signal,
+            onStep: onFileStep,
+            onChange,
+            ask,
+            allowed: project.allowedCommands || [],
+            onAllow: (command) => {
+              const p = projectsRef.current.find((x) => x.id === project.id)
+              if (p) updateProject(p.id, { allowedCommands: [...new Set([...(p.allowedCommands || []), command])] })
+            },
+          })
+        )
+      }
+      // Working in a folder takes many small steps; answering a question takes a few.
+      const rounds = wsDir ? (num_ctx >= 32768 ? 30 : num_ctx >= 16384 ? 20 : 10) : num_ctx >= 16384 ? 8 : 5
+      let stats
+      if (toolsets.length) {
+        try {
+          stats = await chatWithTools({
+            model,
+            messages: build(false),
+            num_ctx,
+            signal,
+            toolsets,
+            rounds,
+            onUpdate,
+          })
+        } catch (e) {
+          // A model without tool calling (e.g. one pulled by hand): Ollama refuses the tools.
+          if (!(e instanceof NoToolsError)) throw e
+          stats = await simple()
+        }
+      } else {
+        stats = useWeb ? await simple() : await plain(build(false))
+      }
       if (stats?.eval_count && stats?.eval_duration) {
         reply = { ...reply, tps: stats.eval_count / (stats.eval_duration / 1e9) }
       }
@@ -465,6 +630,8 @@ export default function App() {
       else setError(String(e.message || e))
     } finally {
       abortRef.current = null
+      approvalRef.current = null
+      if (reply.approval) reply = { ...reply, approval: null }
       setWarming(false)
       put()
       const latest = chatsRef.current[id]
@@ -472,6 +639,8 @@ export default function App() {
       setStatus('idle')
       setGenChatId(null)
     }
+    // A finished file opens in the preview by itself, if its chat is still the one on screen.
+    if (outputs.length && viewRef.current?.name === 'chat' && viewRef.current.id === id) setPreview(outputs[outputs.length - 1])
     if (!reply.stopped && reply.content) {
       addReaction(id, history, reply, slot?.num_ctx ?? DEFAULT_CTX).catch(() => {})
     }
@@ -551,6 +720,8 @@ export default function App() {
 
   function removeChat(id) {
     if (genChatId === id) abortRef.current?.abort()
+    // The PC copies the chat and its attachments to Backup chats, then deletes them (deleteChat in electron/main.cjs).
+    setPreview((p) => ((chatsRef.current[id]?.messages || []).some((m) => [...(m.files || []), ...(m.outputs || [])].some((f) => f.path === p?.path)) ? null : p))
     setChats((cs) => {
       const { [id]: _, ...rest } = cs
       return rest
@@ -575,6 +746,7 @@ export default function App() {
   }
 
   function removeProject(id) {
+    if (isDesktop) workspace('clear', id) // the folder and its files stay; only the link to it goes
     const next = projects.filter((p) => p.id !== id)
     setProjects(next)
     saveProjects(next)
@@ -588,6 +760,103 @@ export default function App() {
     }
     setView({ name: 'projects' })
   }
+
+  // ---------- Sidebar folders ----------
+  const foldersRef = useRef(folders)
+  foldersRef.current = folders
+  function putFolders(next) {
+    setFolders(next)
+    saveFolders(next)
+  }
+  function setChatFolder(chatId, folderId) {
+    const c = chatsRef.current[chatId]
+    if (!c || (c.folderId || null) === folderId) return
+    const next = { ...c, folderId }
+    setChats((cs) => ({ ...cs, [chatId]: next }))
+    // Not while a reply streams into it: the reply's own save comes last and keeps the folder.
+    if (!(status === 'generating' && genChatId === chatId)) saveChat(next)
+  }
+  const unlockFolder = (id) => setUnlockedFolders((s) => new Set(s).add(id))
+  // Sidebar actions (see Sidebar.jsx). 'unlock' takes a function to run once the folder is open.
+  function onFolder(action, a, b) {
+    const f = foldersRef.current.find((x) => x.id === a)
+    if (action === 'create') {
+      const used = new Set(foldersRef.current.map((x) => x.name))
+      let name = 'New folder'
+      for (let k = 2; used.has(name); k++) name = `New folder ${k}`
+      const folder = { id: newId(), name, createdAt: Date.now() }
+      putFolders([...foldersRef.current, folder])
+      return folder.id
+    }
+    if (!f && action !== 'move') return
+    if (action === 'rename') {
+      const name = String(b || '').trim()
+      if (name && name !== f.name) putFolders(foldersRef.current.map((x) => (x.id === a ? { ...x, name } : x)))
+    } else if (action === 'move') {
+      setChatFolder(a, b || null)
+    } else if (action === 'unlock') {
+      if (!f.password || unlockedFolders.has(f.id)) return b?.()
+      setFolderDialog({ mode: 'unlock', id: f.id, then: b })
+    } else if (action === 'lock') {
+      setUnlockedFolders((s) => {
+        const n = new Set(s)
+        n.delete(f.id)
+        return n
+      })
+    } else if (action === 'password') {
+      setFolderDialog({ mode: f.password ? 'change' : 'set', id: f.id })
+    } else if (action === 'removePassword') {
+      setFolderDialog({ mode: 'remove', id: f.id })
+    } else if (action === 'delete') {
+      setFolderDialog({ mode: 'delete', id: f.id })
+    }
+  }
+  // withChats: its chats are deleted too (each goes to Backup chats first); otherwise they move to Recents.
+  function deleteFolder(id, withChats = false) {
+    for (const c of Object.values(chatsRef.current)) {
+      if (c.folderId !== id) continue
+      if (withChats) removeChat(c.id)
+      else setChatFolder(c.id, null)
+    }
+    putFolders(foldersRef.current.filter((x) => x.id !== id))
+    setUnlockedFolders((s) => {
+      const n = new Set(s)
+      n.delete(id)
+      return n
+    })
+  }
+  // The password dialog's answer → an error message to show, or nothing when it's done.
+  async function submitFolderPassword({ current, next, withChats }) {
+    const d = folderDialog
+    const f = foldersRef.current.find((x) => x.id === d.id)
+    if (!f) return setFolderDialog(null)
+    // Deleting a folder without a password needs none.
+    const needs = d.mode !== 'set' && !(d.mode === 'delete' && !f.password)
+    if (needs && !(await checkPassword(current, f.password))) return 'That password is wrong.'
+    if (d.mode === 'unlock') {
+      unlockFolder(f.id)
+      setFolderDialog(null)
+      d.then?.()
+      return
+    }
+    if (d.mode === 'delete') {
+      setFolderDialog(null)
+      deleteFolder(f.id, withChats)
+      return
+    }
+    const password = d.mode === 'remove' ? undefined : await hashPassword(next)
+    putFolders(foldersRef.current.map((x) => (x.id === f.id ? { ...x, password } : x)))
+    // Just set or changed: it stays open until "Lock now" or Unix closes, like after unlocking.
+    if (password) unlockFolder(f.id)
+    setFolderDialog(null)
+  }
+  // A chat whose folder was locked while it was open: back to the start page, and its file preview closes.
+  const openIsHidden = view.name === 'chat' && lockedFolderIds.has(chats[view.id]?.folderId)
+  useEffect(() => {
+    if (!openIsHidden) return
+    setView({ name: 'home' })
+    setPreview(null)
+  }, [openIsHidden])
 
   // Turning Mobile mode on pauses chat here: a reply or image still being made is stopped first.
   async function setMobileMode(on) {
@@ -608,12 +877,55 @@ export default function App() {
     if (!on) {
       reloadChats().catch(() => {})
       loadProjects().then(setProjects).catch(() => {})
+      loadFolders().then(setFolders).catch(() => {})
     }
+  }
+
+  // The approval card in a reply: 'yes' | 'no' | 'always'.
+  const answerApproval = (answer) => approvalRef.current?.resolve(answer)
+
+  // Undo changes a reply made in the working folder (all of them, or one file).
+  async function undoChanges(chatId, msgIndex, ids) {
+    const c = chatsRef.current[chatId]
+    if (!c?.projectId) return
+    const r = await workspace('undo', c.projectId, ids)
+    if (!r?.ok) return setError(r?.error || 'Could not undo.')
+    const latest = chatsRef.current[chatId]
+    const next = {
+      ...latest,
+      messages: latest.messages.map((m, i) =>
+        i === msgIndex ? { ...m, changes: (m.changes || []).map((x) => (ids.includes(x.id) ? { ...x, undone: true } : x)) } : m
+      ),
+    }
+    setChats((cs) => ({ ...cs, [chatId]: next }))
+    saveChat(next)
   }
 
   const newChat = () => {
     setDraftProject(null)
     setView({ name: 'home' })
+  }
+
+  // The globe. chatId: the open chat (its own setting), or null for the next new chat.
+  function toggleWeb(chatId, on) {
+    if (on && !webReady) {
+      // First time: explain and install on the PC. A phone can only point to the PC's settings.
+      if (isDesktop) setWebIntro(true)
+      else setError('Web search is turned off on the PC. Turn it on there in Settings → Internet.')
+      return
+    }
+    setChatWeb(chatId, on)
+  }
+  function setChatWeb(chatId, on) {
+    remember('unix.web', on)
+    setDraftWeb(on)
+    const c = chatId && chatsRef.current[chatId]
+    if (c) {
+      const next = { ...c, web: on }
+      setChats((cs) => ({ ...cs, [c.id]: next }))
+      // Not while a reply streams into it: the reply's own save comes last and keeps this setting.
+      if (!(status === 'generating' && genChatId === c.id)) saveChat(next)
+    }
   }
 
   // First run (desktop): setup until the user has picked features and downloaded models.
@@ -659,6 +971,10 @@ export default function App() {
     onMediaOpts: (patch) => setMediaOpts((o) => ({ ...o, [mediaKind]: { ...o[mediaKind], ...patch } })),
     onGetModel: (featureId) => setView({ name: 'settings', focus: featureId || 'models' }),
     projects,
+    // The globe is shown in the app (PC or phone), for text models.
+    webAvailable: !!webStatus && !mediaKind,
+    // Attachments: text models only (image/video prompts are just words). Not in the plain browser dev page.
+    attachAvailable: (isDesktop || isRemote) && !mediaKind,
   }
   const placeholderFor =
     mediaKind === 'image'
@@ -682,6 +998,7 @@ export default function App() {
             )}
             <span>{openChat.title}</span>
           </div>
+          {project && <WorkingFolderChip projectId={project.id} />}
           {pills}
         </div>
         <div className="chat-scroll">
@@ -692,6 +1009,10 @@ export default function App() {
             warming={warming && genChatId === openChat.id}
             mediaProgress={mediaProgress}
             voice={voice}
+            onPreview={setPreview}
+            previewPath={preview?.path}
+            onApprove={answerApproval}
+            onUndo={(i, ids) => undoChanges(openChat.id, i, ids)}
           />
         </div>
         <Composer
@@ -701,7 +1022,9 @@ export default function App() {
           placeholder={placeholderFor}
           projectId={openChat.projectId}
           onProject={null}
-          onSend={(t) => send(t)}
+          onSend={(t, files) => send(t, null, files)}
+          web={!!openChat.web && webReady}
+          onWeb={(on) => toggleWeb(openChat.id, on)}
         />
       </>
     )
@@ -709,7 +1032,7 @@ export default function App() {
     content = (
       <ProjectsPage
         projects={projects}
-        chats={chatList}
+        chats={visibleChats}
         onCreate={createProject}
         onOpen={(id) => setView({ name: 'project', id })}
       />
@@ -720,7 +1043,7 @@ export default function App() {
       <ProjectPage
         key={project.id}
         project={project}
-        chats={chatList}
+        chats={visibleChats}
         onBack={() => setView({ name: 'projects' })}
         onUpdate={(patch) => updateProject(project.id, patch)}
         onDelete={() => removeProject(project.id)}
@@ -731,7 +1054,9 @@ export default function App() {
             placeholder={`Start a chat in ${project.name}…`}
             projectId={project.id}
             onProject={null}
-            onSend={(t) => send(t, project.id)}
+            onSend={(t, files) => send(t, project.id, files)}
+            web={draftWeb && webReady}
+            onWeb={(on) => toggleWeb(null, on)}
           />
         }
       />
@@ -758,6 +1083,7 @@ export default function App() {
         focus={view.focus}
         mobileMode={mobileMode}
         onMobileMode={setMobileMode}
+        webStatus={webStatus}
       />
     )
   } else {
@@ -786,7 +1112,9 @@ export default function App() {
             placeholder={mediaKind ? placeholderFor : 'How can I help you today?'}
             projectId={draftProject}
             onProject={setDraftProject}
-            onSend={(t) => send(t, draftProject)}
+            onSend={(t, files) => send(t, draftProject, files)}
+            web={draftWeb && webReady}
+            onWeb={(on) => toggleWeb(null, on)}
           />
         </div>
       </>
@@ -805,6 +1133,9 @@ export default function App() {
         onToggle={narrow ? () => setDrawerOpen(false) : () => setCollapsed((c) => !c)}
         chats={chatList}
         projects={projects}
+        folders={folders}
+        unlocked={unlockedFolders}
+        onFolder={onFolder}
         view={view}
         onNav={fromDrawer((v) => (v.name === 'settings' ? setView(v) : unlessMobile(setView)(v)))}
         onNewChat={fromDrawer(unlessMobile(newChat))}
@@ -838,11 +1169,34 @@ export default function App() {
           </div>
         )}
       </div>
+      {preview && view.name !== 'settings' && !mobileMode && (
+        <FilePreview file={preview} narrow={narrow} onClose={() => setPreview(null)} />
+      )}
       {!isDesktop && matchMedia('(pointer: coarse)').matches && <PullToRefresh />}
       {loadingInfo && <LoadingOverlay info={loadingInfo} />}
+      {webIntro && (
+        <WebIntro
+          status={webStatus}
+          onClose={() => setWebIntro(false)}
+          onReady={() => {
+            setWebIntro(false)
+            setChatWeb(view.name === 'chat' ? view.id : null, true)
+          }}
+        />
+      )}
+      {folderDialog && folders.some((f) => f.id === folderDialog.id) && (
+        <FolderPassword
+          key={`${folderDialog.mode}-${folderDialog.id}`}
+          mode={folderDialog.mode}
+          folder={folders.find((f) => f.id === folderDialog.id)}
+          chatCount={Object.values(chats).filter((c) => c.folderId === folderDialog.id).length}
+          onSubmit={submitFolderPassword}
+          onClose={() => setFolderDialog(null)}
+        />
+      )}
       {searchOpen && (
         <SearchModal
-          chats={chatList}
+          chats={visibleChats}
           projects={projects}
           onClose={() => setSearchOpen(false)}
           onOpen={(id) => {
@@ -884,6 +1238,25 @@ function LoadingOverlay({ info }) {
         </div>
       </div>
     </div>
+  )
+}
+
+// In a project chat's top bar: the folder the AI works in (files-plan.md, step 4). Click opens it (PC).
+function WorkingFolderChip({ projectId }) {
+  const [dir, setDir] = useState(null)
+  useEffect(() => {
+    let alive = true
+    workspace('get', projectId).then((r) => alive && setDir(r?.dir || null)).catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [projectId])
+  if (!dir) return null
+  const name = dir.split(/[\\/]/).filter(Boolean).pop()
+  return (
+    <button className="crumb ws-chip" title={`Working in ${dir}${isDesktop ? ' · click to open' : ''}`} onClick={() => isDesktop && workspace('open', projectId)}>
+      <FolderIcon width={14} height={14} /> {name}
+    </button>
   )
 }
 

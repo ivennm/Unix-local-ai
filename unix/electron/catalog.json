@@ -1,5 +1,5 @@
 {
-  "_readme": "Features the user can pick, and the models behind them. Within a feature, models are listed best first; the app picks the first one this PC meets (minVramGb, minRamGb, gpuVendors). minVramGb/minRamGb are compared against VRAM/RAM rounded to whole GB. verified=true means measured on a real PC (see local-ai-model-plan.md and desktop-release-plan.md). sizeGb = download size in GB (10^9 bytes). gpuVendors limits a GPU pick to those vendors; other GPUs fall through to the CPU picks until tested. license/licenseUrl: from the model card on Hugging Face (checked Dec 2, 2026). Image/video models (runtime \"comfyui\") list their files (folder under <models>/comfyui, URL, size, sha256) and the ComfyUI workflow they use (electron/workflows). minNvidiaDriver: ComfyUI 0.47 ships PyTorch for CUDA 13, which needs NVIDIA driver 580 or newer. Voice models (runtime \"voice\") are sherpa-onnx archives unpacked under <models>/voice/<folder> (store field).",
+  "_readme": "Features the user can pick, and the models behind them. Within a feature, models are listed best first; the app picks the first one this PC meets (minVramGb, minRamGb, gpuVendors). minVramGb/minRamGb are compared against VRAM/RAM rounded to whole GB. verified=true means measured on a real PC (see local-ai-model-plan.md and desktop-release-plan.md). sizeGb = download size in GB (10^9 bytes). gpuVendors limits a GPU pick to those vendors; other GPUs fall through to the CPU picks until tested. license/licenseUrl: from the model card on Hugging Face (checked Dec 2, 2026). Image/video models (runtime \"comfyui\") list their files (folder under <models>/comfyui, URL, size, sha256) and the ComfyUI workflow they use (electron/workflows). minNvidiaDriver: ComfyUI 0.47 ships PyTorch for CUDA 13, which needs NVIDIA driver 580 or newer. Voice models (runtime \"voice\") are sherpa-onnx archives unpacked under <models>/voice/<folder> (store field). tools: true = web search lets the model call web_search/open_page itself (Ollama tool calling; tested Dec 7, 2026 on Qwen 3.6 35B, Qwen 3.8 27B and Gemma 4 26B, all 5/5; Gemma 4 12B not tested yet, same family as 26B); false = the simple mode (Unix searches the user's message once), for the small CPU models.",
   "features": [
     {
       "id": "coding",
@@ -62,6 +62,7 @@
       "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
       "sizeGb": 14.1,
       "num_ctx": 32768,
+      "tools": true,
       "minVramGb": 16,
       "minRamGb": 16,
       "gpuVendors": [
@@ -79,6 +80,7 @@
       "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
       "sizeGb": 14.1,
       "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 12,
       "minRamGb": 16,
       "gpuVendors": [
@@ -97,6 +99,7 @@
       "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
       "sizeGb": 14.1,
       "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 8,
       "minRamGb": 24,
       "gpuVendors": [
@@ -114,7 +117,8 @@
       "name": "Gemma 4 12B (QAT)",
       "model": "gemma4:12b-it-qat",
       "sizeGb": 7.2,
-      "num_ctx": 8192,
+      "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 8,
       "minRamGb": 8,
       "gpuVendors": [
@@ -122,7 +126,7 @@
       ],
       "offload": true,
       "verified": false,
-      "note": "For 8 GB cards with less system RAM. To be measured on an RTX 3060 Ti.",
+      "note": "Simulated on an 8 GB card (Dec 7, 2026): ~81% on GPU at 16K, ~29 tok/s; going from 8K to 16K context costs almost no memory.",
       "license": "Apache 2.0",
       "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
     },
@@ -133,6 +137,7 @@
       "model": "gemma4:e4b-it-qat",
       "sizeGb": 6.2,
       "num_ctx": 8192,
+      "tools": false,
       "minVramGb": 0,
       "minRamGb": 12,
       "offload": true,
@@ -148,6 +153,7 @@
       "model": "gemma4:e2b-it-qat",
       "sizeGb": 4.3,
       "num_ctx": 8192,
+      "tools": false,
       "minVramGb": 0,
       "minRamGb": 0,
       "offload": true,
@@ -163,6 +169,7 @@
       "model": "gemma4:26b-a4b-it-qat",
       "sizeGb": 15.6,
       "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 16,
       "minRamGb": 16,
       "gpuVendors": [
@@ -181,6 +188,7 @@
       "model": "gemma4:12b-it-qat",
       "sizeGb": 7.2,
       "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 12,
       "minRamGb": 8,
       "gpuVendors": [
@@ -197,7 +205,8 @@
       "name": "Gemma 4 12B (QAT)",
       "model": "gemma4:12b-it-qat",
       "sizeGb": 7.2,
-      "num_ctx": 8192,
+      "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 8,
       "minRamGb": 8,
       "gpuVendors": [
@@ -205,7 +214,7 @@
       ],
       "offload": true,
       "verified": false,
-      "note": "Tight on 8 GB; a little may run on the CPU. To be measured on an RTX 3060 Ti.",
+      "note": "Simulated on an 8 GB card (Dec 7, 2026): ~81% on GPU at 16K, ~29 tok/s, 18/18 on the homework-image test. To be confirmed on an RTX 3060 Ti.",
       "license": "Apache 2.0",
       "licenseUrl": "https://ai.google.dev/gemma/docs/gemma_4_license"
     },
@@ -216,6 +225,7 @@
       "model": "gemma4:e4b-it-qat",
       "sizeGb": 6.2,
       "num_ctx": 8192,
+      "tools": false,
       "minVramGb": 0,
       "minRamGb": 12,
       "offload": true,
@@ -231,6 +241,7 @@
       "model": "gemma4:e2b-it-qat",
       "sizeGb": 4.3,
       "num_ctx": 8192,
+      "tools": false,
       "minVramGb": 0,
       "minRamGb": 0,
       "offload": true,
@@ -246,6 +257,7 @@
       "model": "hf.co/unsloth/Qwen3.8-27B-GGUF:UD-IQ4_XS",
       "sizeGb": 15.3,
       "num_ctx": 16384,
+      "tools": true,
       "minVramGb": 16,
       "minRamGb": 16,
       "gpuVendors": [
@@ -256,6 +268,25 @@
       "note": "~88% on GPU at 16K, ~12 tok/s on an RTX 4070 Ti Super. Dense model: needs a 16 GB card.",
       "license": "Apache 2.0",
       "licenseUrl": "https://huggingface.co/Qwen/Qwen3.8-27B"
+    },
+    {
+      "id": "max-qwen36-35b-iq3-8gb",
+      "feature": "max",
+      "name": "Qwen 3.6 35B-A3B (IQ3_XXS, half on CPU)",
+      "model": "hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS",
+      "sizeGb": 14.1,
+      "num_ctx": 16384,
+      "tools": true,
+      "minVramGb": 8,
+      "minRamGb": 16,
+      "gpuVendors": [
+        "nvidia"
+      ],
+      "offload": true,
+      "verified": false,
+      "note": "For 8–12 GB cards: about half runs from system RAM. Simulated on an 8 GB card with DDR4 (Dec 7, 2026): ~43% on GPU, 15–18 tok/s, ~8.5 GB of RAM used by the model. To be confirmed on an RTX 3060 Ti with 16 GB RAM.",
+      "license": "Apache 2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B/blob/main/LICENSE"
     },
     {
       "id": "image-zimage-turbo-bf16",

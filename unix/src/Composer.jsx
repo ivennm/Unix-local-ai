@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpIcon, StopIcon, FolderIcon, MicIcon } from './Icons.jsx'
+import { ArrowUpIcon, StopIcon, FolderIcon, MicIcon, GlobeIcon } from './Icons.jsx'
 import { startRecording, MAX_RECORD_SECONDS } from './speech.js'
 import { isRemote } from './storage.js'
+import { usePendingFiles, useFileDrop, AttachButton, PendingFiles } from './Attachments.jsx'
 
 export function shortName(name) {
   return name.replace(/^hf\.co\/[^/]+\//, '').replace(/-GGUF/i, '')
@@ -29,10 +30,16 @@ export default function Composer({
   projectId,
   onProject, // null = project is fixed for this chat
   autoFocus,
+  webAvailable, // show the globe (desktop app or phone, text models)
+  web, // web search on for this chat
+  onWeb, // (on) → turn it on/off
+  attachAvailable, // paperclip, drag and drop, paste (text models)
 }) {
   const [text, setText] = useState('')
   const ref = useRef(null)
   const busy = status !== 'idle'
+  const pending = usePendingFiles({ onError })
+  const dropping = useFileDrop(pending.add, !!attachAvailable)
 
   // Grow with content up to a cap.
   useEffect(() => {
@@ -76,23 +83,39 @@ export default function Composer({
     return () => recRef.current?.cancel()
   }, [])
 
+  const files = attachAvailable ? pending.ready : []
+  const canSend = !busy && !pending.uploading && (!!text.trim() || files.length > 0)
   function submit() {
-    const t = text.trim()
-    if (!t || busy) return
-    if (onSend(t) !== false) setText('')
+    if (!canSend) return
+    if (onSend(text.trim(), files) !== false) {
+      setText('')
+      pending.clear()
+    }
+  }
+  // Pasting a screenshot or copied files attaches them. Copied text (which Word/Excel may also offer as a
+  // picture) stays text.
+  function onPaste(e) {
+    if (!attachAvailable) return
+    const cd = e.clipboardData
+    if (!cd?.files?.length || cd.getData('text/plain')) return
+    e.preventDefault()
+    pending.add(cd.files)
   }
 
   const project = projects.find((p) => p.id === projectId)
 
   return (
     <div className="composer-wrap">
-      <div className="composer">
+      <div className={`composer ${dropping ? 'dropping' : ''}`}>
+        {attachAvailable && <PendingFiles items={pending.items} onRemove={pending.remove} />}
+        {dropping && <div className="drop-hint">Drop files to attach them</div>}
         <textarea
           ref={ref}
           autoFocus={autoFocus}
           rows={2}
           value={text}
           placeholder={placeholder}
+          onPaste={onPaste}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -103,6 +126,7 @@ export default function Composer({
         />
         <div className="composer-row">
           <div className="composer-left">
+            {attachAvailable && <AttachButton onFiles={pending.add} />}
             {mediaKind && (
               <>
                 <label className="chip-select" title="Shape">
@@ -137,8 +161,8 @@ export default function Composer({
               </label>
             ) : (
               project && (
-                <span className="chip">
-                  <FolderIcon width={15} height={15} /> {project.name}
+                <span className="chip" title={project.name}>
+                  <FolderIcon width={15} height={15} /> <span className="chip-text">{project.name}</span>
                 </span>
               )
             )}
@@ -154,6 +178,20 @@ export default function Composer({
               onModel={onModel}
               onGetModel={onGetModel}
             />
+            {webAvailable && onWeb && (
+              <button
+                className={`globe ${web ? 'on' : ''}`}
+                aria-pressed={!!web}
+                title={
+                  web
+                    ? 'Web search is on: the AI looks things up when it needs current information. Only the search words leave this PC. Click to turn off.'
+                    : 'Search the web: the AI looks things up when it needs current information. Only the search words leave this PC.'
+                }
+                onClick={() => onWeb(!web)}
+              >
+                <GlobeIcon />
+              </button>
+            )}
             {sttReady && (
               <button
                 className={`mic ${mic}`}
@@ -176,7 +214,12 @@ export default function Composer({
                 <StopIcon />
               </button>
             ) : (
-              <button className="send" title="Send (Enter)" onClick={submit} disabled={busy || !text.trim()}>
+              <button
+                className="send"
+                title={pending.uploading ? 'Adding files…' : 'Send (Enter)'}
+                onClick={submit}
+                disabled={!canSend}
+              >
                 <ArrowUpIcon />
               </button>
             )}

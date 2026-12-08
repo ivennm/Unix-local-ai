@@ -1,6 +1,6 @@
 # Unix
 
-A Windows desktop app for running AI models on your own PC: chat, coding help, image and video generation, and voice. Everything runs locally. Nothing you type is sent anywhere, and after setup it works offline. With [Mobile mode](#use-unix-on-your-phone-or-mac), your phone or Mac can use it too, over your own private Tailscale network.
+A Windows desktop app for running AI models on your own PC: chat, coding help, image and video generation, and voice. Everything runs locally. Nothing you type is sent anywhere unless you turn on [web search](#web-search). Then only the search words the AI writes are sent to search engines, never your chat. After setup it works offline. With [Mobile mode](#use-unix-on-your-phone-or-mac), your phone or Mac can use it too, over your own private Tailscale network.
 
 ## What it does
 
@@ -13,7 +13,11 @@ A Windows desktop app for running AI models on your own PC: chat, coding help, i
 - **Voice:**
   - talk instead of typing (Parakeet speech-to-text)
   - have replies read out loud (Kokoro text-to-speech)
-- **Projects:** group chats and give each project its own instructions.
+- **Files:** add PDFs, Word, Excel and PowerPoint files, code, photos or audio recordings to a chat. The AI reads them, and it can make finished files for you (PDF, Word, Excel, text and code), including completed homework.
+- **Projects:** group chats and give each project its own instructions. A project can have a working folder on your PC, where the AI can read, write and run code. It asks before it deletes anything or runs a command, and every change can be undone.
+- **Folders:** sort chats into folders in the sidebar. Right-click the list (or hold it on a phone) to add one, and drag chats in. A folder can have a password, which hides its chats in Unix until the password is typed.
+- **Backup chats:** a deleted chat is copied to a backup folder first, with its files, so it can be brought back from **Settings → Backup chats**. Backups are only deleted when you delete them there.
+- **Web search** (off until you turn it on): the AI looks up current information and reads the pages before it answers. See [Web search](#web-search).
 
 The app starts its AI engines when you open it and stops them when you close it. Nothing keeps running in the background.
 
@@ -46,6 +50,18 @@ Picks marked **Experimental** in the app haven't been measured on that kind of h
 
    You can add or remove features later in **Settings → Models**.
 
+## Web search
+
+Models only know what they learned in training. With web search on, the AI can look things up when it needs current information (news, prices, versions, anything that changes) and read the pages before it answers.
+
+- **Turn it on** with the globe button in the message box. The first time, Unix downloads its own private search engine (about 110 MB, once). After that, the globe is remembered for each chat.
+- **What you see:** each reply shows what it searched ("Searched 2 times · read 3 pages", click for the steps) and links to the pages it used, with their dates.
+- **What leaves the PC:** only the search words the AI writes, sent to Bing, Yahoo, Brave and DuckDuckGo from your PC with no account or cookies, and visits to the pages it reads. Your chat, your files and who you are stay on the PC.
+- **No account, no limits:** the search engine is [SearXNG](https://github.com/searxng/searxng), running on your PC where only Unix can reach it. It asks several free search engines at once. If one refuses searches for a while (it can happen after many searches in a few minutes), the others keep working.
+- **Settings → Internet:** turn search off, see which engines are answering, switch engines off, try a search, or remove the search engine.
+- Small models that run on the processor search once for each message instead of deciding for themselves.
+- On a phone or Mac in Mobile mode, the globe works the same; the searching happens on the PC.
+
 ## Use Unix on your phone or Mac
 
 Mobile mode lets your phone or Mac use Unix while your PC does the work, at home or away. Chats, projects, images, video and voice work the same as on the PC, and every device sees the same chats.
@@ -75,9 +91,11 @@ Good to know:
 | What | Where |
 |---|---|
 | The app | `%LOCALAPPDATA%\Programs\Unix` |
-| AI engines (Ollama, ComfyUI, sherpa-onnx) | `%APPDATA%\Unix\runtime` |
+| AI engines (Ollama, ComfyUI, sherpa-onnx) and the search engine (SearXNG) | `%APPDATA%\Unix\runtime` |
 | Models | The folder you picked in setup (changeable in Settings) |
-| Chats | `Documents\Unix\Chats` (changeable in Settings) |
+| Chats, projects and folders | `Documents\Unix\Chats` (changeable in Settings) |
+| Backups of deleted chats | `Backup chats` inside the chats folder |
+| Files added to chats, and files the AI made | `Documents\Unix\Files` (changeable in Settings) |
 | Generated images and videos | `Documents\Unix\Images` (changeable in Settings) |
 
 Uninstalling removes the app and its engines. It asks before deleting downloaded models, and never deletes your chats.
@@ -111,6 +129,8 @@ Unix downloads and runs these projects. Each has its own licence:
   - [Ollama](https://github.com/ollama/ollama) (MIT)
   - [ComfyUI](https://github.com/Comfy-Org/ComfyUI) (GPL-3.0)
   - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0)
+  - [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0), downloaded unmodified when web search is turned on
+- **Reading web pages:** [Readability](https://github.com/mozilla/readability) (Apache 2.0), included in the app
 - **Models:**
   - Qwen 3.6 / 3.8 (Apache 2.0)
   - Gemma 4 (Apache 2.0)

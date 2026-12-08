@@ -10,14 +10,19 @@ const { ensureRuntime, runtimeStatus } = require('./runtime.cjs')
 const { listModelsOnDisk, createPuller } = require('./models.cjs')
 const comfyLib = require('./comfy.cjs')
 const voiceLib = require('./voice.cjs')
+const searxLib = require('./searxng.cjs')
+const { createWebSearch } = require('./search.cjs')
 const dl = require('./downloads.cjs')
 const { createUpdater } = require('./updater.cjs')
 const { createGateway } = require('./gateway.cjs')
+const { createFiles } = require('./files.cjs')
+const { createBackups } = require('./backups.cjs')
+const { createWorkspaces } = require('./workspace.cjs')
 const CATALOG = require('./catalog.json')
 
 // Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'unix-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'unix-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ])
 
 // One app, one Ollama: a second launch just focuses the open window.
@@ -33,6 +38,7 @@ const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULTS = () => ({
   chatsDir: path.join(app.getPath('documents'), 'Unix', 'Chats'),
   imagesDir: path.join(app.getPath('documents'), 'Unix', 'Images'),
+  filesDir: path.join(app.getPath('documents'), 'Unix', 'Files'),
 })
 
 const MODEL_NAME = /^[\w.\-:/]+$/
@@ -56,8 +62,8 @@ function share(name, fn) {
   ipcMain.handle(name, (_e, ...args) => fn(...args))
   remoteCalls[name] = fn
 }
-// Live updates the phone needs: image/video progress and the image engine's state.
-const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status'])
+// Live updates the phone needs: image/video progress, the image engine's state and web search's state.
+const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status', 'web:status', 'workspace:output'])
 
 // Mobile mode: serves the interface and chat to the owner's phone/Mac over Tailscale (electron/gateway.cjs).
 // Keep the PC from sleeping while Mobile mode serves a phone. The screen may still turn off.
@@ -78,7 +84,7 @@ const gateway = createGateway({
   },
   store: () => chatStore,
   calls: remoteCalls,
-  mediaAllowed: (p) => inMediaRoot(p) || inThemeGifs(p), // generated files and theme GIFs
+  mediaAllowed: (p) => inMediaRoot(p) || inThemeGifs(p) || attachments.inFiles(p) || workspaces.inAny(p), // generated files, theme GIFs, attachments, working folders
 })
 ipcMain.handle('mobile:status', () => gateway.getStatus())
 ipcMain.handle('mobile:retry', () => gateway.retry())
@@ -135,6 +141,44 @@ const comfy = comfyLib.createComfy({
   onStatus: (status) => send('comfy:status', status),
 })
 
+// Web search (Settings → Internet). settings.webSearch: on/off (off until the user turns it on);
+// settings.searchEnginesOff: engine names the user switched off. The engine runs only while search is on.
+const searx = searxLib.createSearchEngine({
+  userData,
+  getDisabled: () => settings?.searchEnginesOff || [],
+  onStatus: () => send('web:status', webStatus()),
+})
+let engineReport = {}
+const webSearch = createWebSearch({
+  getUrl: async () => {
+    if (!settings.webSearch) throw new Error('Web search is turned off in Settings → Internet.')
+    await searx.start()
+    const s = searx.getStatus()
+    if (s.state !== 'ready') throw new Error(s.error || 'The search engine is not running.')
+    return s.url
+  },
+  onEngines: (report) => {
+    engineReport = report
+    send('web:status', webStatus())
+  },
+})
+let webInstall = null // { completed, total, stage } while installing
+function webStatus() {
+  const rt = searxLib.searchRuntimeStatus(userData)
+  return {
+    enabled: !!settings?.webSearch,
+    installed: rt.installed,
+    sizeBytes: rt.sizeBytes,
+    install: webInstall,
+    engine: searx.getStatus(),
+    engines: searxLib.ENGINES.map((e) => ({
+      ...e,
+      on: !(settings?.searchEnginesOff || []).includes(e.name),
+      ...engineReport[e.name],
+    })),
+  }
+}
+
 async function readJson(file, fallback) {
   try {
     return JSON.parse(await fs.readFile(file, 'utf8'))
@@ -144,11 +188,22 @@ async function readJson(file, fallback) {
 }
 
 // Write to a temp file then rename, so a crash mid-write never leaves a half-written chat.
-async function writeJson(file, data) {
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  const tmp = file + '.tmp'
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
-  await fs.rename(tmp, file)
+// Writes to the same file are queued, so two quick saves of one chat can't race on the temp file
+// (the second rename used to fail with ENOENT) and the last save always wins.
+const writeQueues = new Map()
+let tmpCounter = 0
+function writeJson(file, data) {
+  const text = JSON.stringify(data, null, 2)
+  const run = async () => {
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}-${++tmpCounter}.tmp`
+    await fs.writeFile(tmp, text, 'utf8')
+    await fs.rename(tmp, file)
+  }
+  const next = (writeQueues.get(file) || Promise.resolve()).catch(() => {}).then(run)
+  writeQueues.set(file, next)
+  next.finally(() => writeQueues.get(file) === next && writeQueues.delete(file)).catch(() => {})
+  return next
 }
 
 // Working on the interface from a Mac (`npm run app:dev`): setup downloads Windows engines, so it is
@@ -175,6 +230,8 @@ async function loadSettings() {
 
 const chatsFolder = () => path.join(settings.chatsDir, 'chats')
 const projectsFile = () => path.join(settings.chatsDir, 'projects.json')
+// Sidebar folders (Recents is the built-in one); a folder can have a password that hides its chats in the app.
+const foldersFile = () => path.join(settings.chatsDir, 'folders.json')
 
 function chatFile(id) {
   if (!/^[a-z0-9-]+$/i.test(String(id))) throw new Error('Bad chat id')
@@ -199,10 +256,21 @@ ipcMain.handle('settings:setChatsDir', async (_e, dir) => {
   for (const f of files.filter((f) => f.endsWith('.json'))) {
     await fs.copyFile(path.join(chatsFolder(), f), path.join(dest, f), fs.constants.COPYFILE_EXCL).catch(() => {})
   }
-  await fs
-    .copyFile(projectsFile(), path.join(dir, 'projects.json'), fs.constants.COPYFILE_EXCL)
-    .catch(() => {})
+  for (const f of ['projects.json', 'folders.json']) {
+    await fs.copyFile(path.join(settings.chatsDir, f), path.join(dir, f), fs.constants.COPYFILE_EXCL).catch(() => {})
+  }
+  // Backups come along too (backups.cjs); ones already there are kept.
+  await fs.cp(backups.dir(), path.join(dir, 'Backup chats'), { recursive: true, force: false, errorOnExist: false }).catch(() => {})
   settings.chatsDir = dir
+  await writeJson(SETTINGS_FILE, settings)
+  return settings
+})
+
+// Attachments go to the new folder from now on; earlier ones stay where they are and keep working.
+ipcMain.handle('settings:setFilesDir', async (_e, dir) => {
+  await fs.mkdir(dir, { recursive: true })
+  settings.pastFilesDirs = [...new Set([...(settings.pastFilesDirs || []), settings.filesDir])]
+  settings.filesDir = dir
   await writeJson(SETTINGS_FILE, settings)
   return settings
 })
@@ -637,6 +705,90 @@ share('voice:speak', async (text, opts = {}) => {
   }
 })
 share('voice:stop', () => voiceLib.stopAll())
+
+// ---------- Web search (SearXNG on 127.0.0.1 + hidden page windows) ----------
+
+// The chat's two tools. args: { query, recency, kind, read } and a page address. Both return { ok, … } and
+// never throw, so the model always gets an answer it can read.
+share('web:search', async (args) => {
+  try {
+    return await webSearch.webSearch(args || {})
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  }
+})
+share('web:open', async (url) => {
+  if (!settings.webSearch) return { ok: false, error: 'Web search is turned off in Settings → Internet.' }
+  return webSearch.openPage(url)
+})
+share('web:status', () => webStatus())
+
+// Download and install the search engine (Settings → Internet, or the first time the globe is turned on).
+// Turns search on when it finishes.
+let webInstallJob = null
+ipcMain.handle('web:install', () => {
+  if (!webInstallJob) {
+    webInstallJob = (async () => {
+      try {
+        webInstall = { stage: 'downloading', completed: 0, total: searxLib.searchRuntimeStatus(userData).sizeBytes }
+        send('web:status', webStatus())
+        let last = 0
+        await searxLib.ensureSearchRuntime(userData, {
+          onProgress: (p) => {
+            webInstall = { ...webInstall, ...p }
+            if (Date.now() - last > 250 || p.stage !== 'downloading') {
+              last = Date.now()
+              send('web:status', webStatus())
+            }
+          },
+        })
+        webInstall = null
+        await setWebSearch(true)
+        return { ok: true }
+      } catch (e) {
+        webInstall = null
+        send('web:status', webStatus())
+        return { ok: false, error: String(e.message || e) }
+      } finally {
+        webInstallJob = null
+      }
+    })()
+  }
+  return webInstallJob
+})
+
+async function setWebSearch(on) {
+  settings.webSearch = !!on
+  await writeJson(SETTINGS_FILE, settings)
+  if (on && searxLib.searchRuntimeStatus(userData).installed) searx.start()
+  else await searx.stop()
+  send('web:status', webStatus())
+}
+ipcMain.handle('web:setEnabled', async (_e, on) => {
+  if (on && !searxLib.searchRuntimeStatus(userData).installed) return { ok: false, error: 'Install the search engine first.' }
+  await setWebSearch(on)
+  return { ok: true }
+})
+// Engines the user switched off. SearXNG reads its engine list at start, so it restarts.
+ipcMain.handle('web:setEngines', async (_e, off) => {
+  const names = new Set(searxLib.ENGINES.map((x) => x.name))
+  settings.searchEnginesOff = (Array.isArray(off) ? off : []).map(String).filter((n) => names.has(n))
+  await writeJson(SETTINGS_FILE, settings)
+  if (settings.webSearch && searx.getStatus().state !== 'stopped') await searx.restart()
+  send('web:status', webStatus())
+  return webStatus()
+})
+ipcMain.handle('web:restart', () => (settings.webSearch ? searx.restart() : null))
+ipcMain.handle('web:openLog', () => shell.openPath(searx.logFile))
+// Remove the search engine (frees the space). Search turns off.
+ipcMain.handle('web:remove', async () => {
+  settings.webSearch = false
+  await writeJson(SETTINGS_FILE, settings)
+  await searx.stop()
+  await searxLib.removeSearchRuntime(userData)
+  send('web:status', webStatus())
+  return { ok: true }
+})
 // Before a chat model loads: make ComfyUI give the VRAM back.
 share('media:free', () => comfy.free())
 
@@ -662,6 +814,126 @@ ipcMain.handle('media:open', (_e, p) => {
   if (inMediaRoot(String(p))) shell.openPath(String(p))
 })
 
+// ---------- Working folders (electron/workspace.cjs, files-plan.md steps 4–5) ----------
+// Which folder each project works in lives in settings.json, set only from this PC's folder picker.
+const workspaces = createWorkspaces({
+  getMap: () => settings.workspaces || {},
+  setMap: async (m) => {
+    settings.workspaces = m
+    await writeJson(SETTINGS_FILE, settings)
+  },
+  protect: () => [settings.chatsDir, settings.filesDir, settings.imagesDir, settings.modelsDir, app.getPath('userData')],
+})
+const wsCall = (fn) => async (...args) => {
+  try {
+    return await fn(...args)
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  }
+}
+share('workspace:get', (projectId) => ({ dir: workspaces.dirOf(projectId) }))
+share('workspace:list', wsCall((id, rel) => workspaces.list(id, rel)))
+share('workspace:read', wsCall((id, rel, range) => workspaces.read(id, rel, range || {})))
+share('workspace:write', wsCall((id, rel, content) => workspaces.write(id, rel, content)))
+share('workspace:edit', wsCall((id, rel, oldText, newText) => workspaces.edit(id, rel, oldText, newText)))
+share('workspace:mkdir', wsCall((id, rel) => workspaces.mkdir(id, rel)))
+share('workspace:delete', wsCall((id, rel) => workspaces.remove(id, rel)))
+share('workspace:undo', wsCall((id, ids) => workspaces.undo(id, ids)))
+share('workspace:run', wsCall((id, command, opts = {}) =>
+  workspaces.run(id, command, { ...opts, onOutput: (text) => send('workspace:output', { jobId: opts.jobId, text }) })
+))
+share('workspace:stop', (jobId) => workspaces.stop(jobId))
+// PC only: picking or creating the folder.
+ipcMain.handle('workspace:choose', async (e, projectId, projectName) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: `Working folder for "${projectName || 'project'}"`,
+    defaultPath: path.join(app.getPath('documents'), 'Unix', 'Projects'),
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (r.canceled) return { ok: false, canceled: true }
+  return workspaces.setFolder(projectId, r.filePaths[0])
+})
+ipcMain.handle('workspace:create', async (_e, projectId, projectName) => {
+  const name = String(projectName || 'Project').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 80) || 'Project'
+  let dir = path.join(app.getPath('documents'), 'Unix', 'Projects', name)
+  for (let k = 2; require('node:fs').existsSync(dir) && (await fs.readdir(dir)).length; k++) dir = path.join(app.getPath('documents'), 'Unix', 'Projects', `${name} ${k}`)
+  return workspaces.setFolder(projectId, dir)
+})
+ipcMain.handle('workspace:clear', (_e, projectId) => workspaces.clearFolder(projectId))
+ipcMain.handle('workspace:open', (_e, projectId) => {
+  const d = workspaces.dirOf(projectId)
+  if (d) shell.openPath(d)
+})
+
+// ---------- Attachments and finished files (electron/files.cjs, files-plan.md) ----------
+const attachments = createFiles({
+  getDir: () => settings.filesDir,
+  getPastDirs: () => settings.pastFilesDirs || [],
+  getWorkspace: async (projectId) => workspaces.dirOf(projectId),
+  recordCreate: (projectId, full) => workspaces.recordCreate(projectId, full),
+})
+// Files the page may open, show, preview and save copies of.
+const fileAllowed = (p) => !!p && (attachments.inFiles(p) || inMediaRoot(p) || workspaces.inAny(p))
+share('files:save', (req) => attachments.save(req || {}))
+share('files:saveOutput', (req) => attachments.saveOutput(req || {}))
+share('files:remove', (paths) => attachments.remove(paths))
+ipcMain.handle('files:open', (_e, p) => {
+  if (fileAllowed(String(p))) shell.openPath(String(p))
+})
+ipcMain.handle('files:show', (_e, p) => {
+  if (fileAllowed(String(p))) shell.showItemInFolder(String(p))
+})
+// Download on the PC: "Save a copy" to a folder the user picks (Downloads by default).
+ipcMain.handle('files:saveAs', async (e, p, name) => {
+  p = String(p)
+  if (!fileAllowed(p)) return { ok: false, error: 'Not a Unix file.' }
+  const base = path.basename(String(name || p)).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
+    title: 'Save a copy',
+    defaultPath: path.join(app.getPath('downloads'), base),
+  })
+  if (r.canceled || !r.filePath) return { ok: false, canceled: true }
+  await fs.copyFile(p, r.filePath)
+  return { ok: true, path: r.filePath }
+})
+
+// PDFs from HTML (finished files): printed by Chromium in a hidden window that can't run scripts or load anything
+// from the internet, so they look the same whether the request came from this PC or a phone.
+let pdfSession = null
+async function htmlToPdf(html) {
+  if (!pdfSession) {
+    pdfSession = session.fromPartition('unix-pdf')
+    pdfSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|blob|devtools|chrome):/i.test(d.url) }))
+  }
+  const tmp = path.join(app.getPath('temp'), `unix-print-${Date.now()}-${Math.random().toString(36).slice(2)}.html`)
+  await fs.writeFile(tmp, String(html), 'utf8')
+  const win = new BrowserWindow({ show: false, width: 816, height: 1056, webPreferences: { javascript: false, sandbox: true, session: pdfSession } })
+  try {
+    await win.loadFile(tmp)
+    const footer = `<div style="font-size:8px;width:100%;text-align:center;color:#888;font-family:Segoe UI,Arial"><span class="pageNumber"></span> / <span class="totalPages"></span></div>`
+    return await win.webContents.printToPDF({
+      pageSize: 'Letter',
+      printBackground: true,
+      margins: { top: 0.7, bottom: 0.75, left: 0.8, right: 0.8 },
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate: footer,
+      generateDocumentOutline: true,
+    })
+  } finally {
+    win.destroy()
+    fs.rm(tmp, { force: true }).catch(() => {})
+  }
+}
+share('files:makePdf', async ({ name, html, projectId } = {}) => {
+  try {
+    const pdf = await htmlToPdf(html)
+    return attachments.saveOutput({ name, bytes: new Uint8Array(pdf), projectId })
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) }
+  }
+})
+
 ipcMain.handle('app:about', async () => ({
   version: app.getVersion(),
   licenses: [
@@ -669,6 +941,18 @@ ipcMain.handle('app:about', async () => ({
       name: 'Ollama',
       url: 'https://github.com/ollama/ollama',
       text: await fs.readFile(path.join(__dirname, 'licenses', 'ollama-LICENSE.txt'), 'utf8').catch(() => 'MIT License'),
+    },
+    {
+      name: 'SearXNG (web search, downloaded when search is turned on)',
+      url: 'https://github.com/searxng/searxng',
+      text: 'GNU Affero General Public License v3.0. Unix downloads SearXNG unmodified from its GitHub repository and runs it only on this PC. Full text: https://github.com/searxng/searxng/blob/master/LICENSE',
+    },
+    {
+      name: 'Readability (reading web pages for search)',
+      url: 'https://github.com/mozilla/readability',
+      text: await fs
+        .readFile(path.join(path.dirname(require.resolve('@mozilla/readability/package.json')), 'LICENSE.md'), 'utf8')
+        .catch(() => 'Apache License 2.0'),
     },
   ],
 }))
@@ -717,15 +1001,33 @@ const chatStore = {
     return chats.filter(Boolean)
   },
   saveChat: (chat) => writeJson(chatFile(chat?.id), chat),
-  deleteChat: (id) => fs.rm(chatFile(id), { force: true }),
+  // A copy goes to Backup chats first (electron/backups.cjs), with its attached files; then the chat and the
+  // copies Unix kept of its files are deleted. If the backup can't be made, nothing is deleted.
+  async deleteChat(id) {
+    const file = chatFile(id)
+    const chat = await readJson(file, null)
+    if (chat) {
+      await backups.save(chat)
+      await attachments.remove(backups.attachmentsOf(chat))
+    }
+    await fs.rm(file, { force: true })
+  },
   listProjects: () => readJson(projectsFile(), []),
   saveProjects: (projects) => writeJson(projectsFile(), Array.isArray(projects) ? projects : []),
+  listFolders: () => readJson(foldersFile(), []),
+  saveFolders: (folders) => writeJson(foldersFile(), Array.isArray(folders) ? folders : []),
 }
 ipcMain.handle('chats:list', () => chatStore.listChats())
 ipcMain.handle('chats:save', (_e, chat) => chatStore.saveChat(chat))
 ipcMain.handle('chats:delete', (_e, id) => chatStore.deleteChat(id))
 ipcMain.handle('projects:list', () => chatStore.listProjects())
 ipcMain.handle('projects:save', (_e, projects) => chatStore.saveProjects(projects))
+ipcMain.handle('folders:list', () => chatStore.listFolders())
+ipcMain.handle('folders:save', (_e, folders) => chatStore.saveFolders(folders))
+const backups = createBackups({ getChatsDir: () => settings.chatsDir, inFilesFolder: (p) => attachments.inFiles(p) })
+ipcMain.handle('backups:list', async () => ({ dir: backups.dir(), backups: await backups.list() }))
+ipcMain.handle('backups:delete', (_e, ids) => backups.remove(ids))
+ipcMain.handle('backups:restore', (_e, id) => backups.restore(id, chatsFolder()))
 
 function createWindow() {
   const win = (mainWindow = new BrowserWindow({
@@ -766,16 +1068,21 @@ app.whenReady().then(async () => {
       cb({ responseHeaders: h })
     }
   )
-  // unix-media://file/?path=<file>: generated images/videos and theme GIFs, only from those folders.
-  protocol.handle('unix-media', (req) => {
+  // unix-media://file/?path=<file>: generated images/videos, theme GIFs and attachments, only from those folders.
+  protocol.handle('unix-media', async (req) => {
     const p = new URL(req.url).searchParams.get('path') || ''
-    if (!p || !(inMediaRoot(p) || inThemeGifs(p))) return new Response('Not found', { status: 404 })
-    return net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
+    if (!p || !(inThemeGifs(p) || fileAllowed(p))) return new Response('Not found', { status: 404 })
+    // The page reads attachments with fetch() (src/attachments.js); it's file://, so allow it like the Ollama API.
+    const r = await net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
+    const headers = new Headers(r.headers)
+    headers.set('Access-Control-Allow-Origin', '*')
+    return new Response(r.body, { status: r.status, statusText: r.statusText, headers })
   })
   createWindow()
   // The window shows "Starting engine…" until it's ready. Before setup is done, setup starts it
   // (after downloading Ollama and choosing the models folder).
   if (settings.setupDone) engine.start()
+  if (settings.webSearch && searxLib.searchRuntimeStatus(userData).installed) searx.start()
   if (settings.mobileMode) gateway.setEnabled(true)
   else gateway.cleanupStale()
 })
@@ -795,7 +1102,8 @@ app.on('before-quit', (e) => {
   if (shutdownDone) return
   e.preventDefault()
   voiceLib.stopAll()
-  Promise.all([engine.stop(), comfy.stop(), gateway.stop()])
+  workspaces.stopAll()
+  Promise.all([engine.stop(), comfy.stop(), searx.stop(), gateway.stop()])
     .catch(() => {})
     .finally(() => {
       shutdownDone = true
@@ -808,4 +1116,5 @@ process.on('exit', () => {
   gateway.killSync()
   engine.killSync()
   comfy.killSync()
+  searx.killSync()
 })

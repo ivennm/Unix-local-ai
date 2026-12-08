@@ -80,7 +80,7 @@ function join(chunks) {
 }
 
 // Linear resampling to the rate Parakeet expects; plenty for speech.
-function resample(s, from, to) {
+export function resample(s, from, to) {
   if (from === to) return s
   const out = new Float32Array(Math.floor((s.length * to) / from))
   const step = from / to
@@ -94,7 +94,7 @@ function resample(s, from, to) {
 }
 
 // Quiet input hurts Parakeet (sherpa-onnx issue #4024): bring the peak up to ~0.9.
-function normalize(s) {
+export function normalize(s) {
   let peak = 0
   for (const v of s) peak = Math.max(peak, Math.abs(v))
   if (peak < 0.01 || peak > 0.5) return s
@@ -103,7 +103,7 @@ function normalize(s) {
 }
 
 // 16-bit PCM mono WAV.
-function toWav(samples, rate) {
+export function toWav(samples, rate) {
   const buf = new ArrayBuffer(44 + samples.length * 2)
   const v = new DataView(buf)
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))

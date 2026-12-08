@@ -225,7 +225,7 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
   }
 
   // Chats and projects, stored on the PC so the phone, the Mac and the PC all see the same ones.
-  //   GET /chats · PUT /chats/<id> · DELETE /chats/<id> · GET /projects · PUT /projects
+  //   GET /chats · PUT /chats/<id> · DELETE /chats/<id> · GET /projects · PUT /projects · GET /folders · PUT /folders
   async function storage(req, res, route) {
     const json = (code, body) => {
       res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -247,6 +247,11 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
       if (req.method === 'GET' && route === '/projects') return json(200, await s.listProjects())
       if (req.method === 'PUT' && route === '/projects') {
         await s.saveProjects(await readBody(req))
+        return json(204)
+      }
+      if (req.method === 'GET' && route === '/folders') return json(200, (await s.listFolders?.()) || [])
+      if (req.method === 'PUT' && route === '/folders' && s.saveFolders) {
+        await s.saveFolders(await readBody(req))
         return json(204)
       }
       if (req.method === 'PUT' && chat) {
@@ -288,12 +293,19 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
       return res.end()
     }
     const size = fs.statSync(p).size
-    const type = MIME[path.extname(p).toLowerCase()] || MEDIA_MIME[path.extname(p).toLowerCase()] || 'application/octet-stream'
-    const name = path.basename(p)
-    const disposition =
-      q.get('download') === '1'
-        ? { 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.\- ]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` }
-        : {}
+    const ext = path.extname(p).toLowerCase()
+    // Files the AI or the user made (HTML, SVG, code) are shown as text, never run on the app's own address.
+    const type = ['.html', '.htm', '.svg', '.js', '.mjs', '.xml'].includes(ext)
+      ? 'text/plain; charset=utf-8'
+      : MIME[ext] || MEDIA_MIME[ext] || 'application/octet-stream'
+    // ?name=: the name to save it under (attachments are stored as <id>-<name>).
+    const name = path.basename(q.get('name') || p).replace(/[\x00-\x1f"\\/]/g, '_')
+    const disposition = {
+      'X-Content-Type-Options': 'nosniff',
+      ...(q.get('download') === '1'
+        ? { 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.\- ()]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` }
+        : {}),
+    }
     const range = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/)
     if (range && (range[1] || range[2])) {
       let start = range[1] ? Number(range[1]) : size - Number(range[2])
@@ -465,7 +477,14 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
 }
 
 const MAX_JSON_BYTES = 20 * 1024 * 1024
-const MEDIA_MIME = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska' }
+const MEDIA_MIME = {
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.bmp': 'image/bmp',
+}
 
 // Bytes (recorded audio in, spoken audio out) travel inside JSON as { $bytes: base64 }.
 function encode(v) {

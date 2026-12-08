@@ -39,6 +39,41 @@ contextBridge.exposeInMainWorld('unixAPI', {
   mediaToGif: (p) => ipcRenderer.invoke('media:toGif', p),
   showMedia: (p) => ipcRenderer.invoke('media:show', p),
   openMedia: (p) => ipcRenderer.invoke('media:open', p),
+  // Web search (electron/searxng.cjs + electron/search.cjs)
+  webSearch: (args) => ipcRenderer.invoke('web:search', args),
+  webOpen: (url) => ipcRenderer.invoke('web:open', url),
+  webStatus: () => ipcRenderer.invoke('web:status'),
+  webInstall: () => ipcRenderer.invoke('web:install'),
+  webSetEnabled: (on) => ipcRenderer.invoke('web:setEnabled', !!on),
+  webSetEngines: (off) => ipcRenderer.invoke('web:setEngines', off),
+  webRestart: () => ipcRenderer.invoke('web:restart'),
+  webOpenLog: () => ipcRenderer.invoke('web:openLog'),
+  webRemove: () => ipcRenderer.invoke('web:remove'),
+  onWebStatus: (cb) => {
+    const handler = (_e, s) => cb(s)
+    ipcRenderer.on('web:status', handler)
+    return () => ipcRenderer.removeListener('web:status', handler)
+  },
+  // Attachments (electron/files.cjs)
+  saveFile: (req) => ipcRenderer.invoke('files:save', req),
+  removeFiles: (paths) => ipcRenderer.invoke('files:remove', paths),
+  openFile: (p) => ipcRenderer.invoke('files:open', p),
+  showFile: (p) => ipcRenderer.invoke('files:show', p),
+  setFilesDir: (dir) => ipcRenderer.invoke('settings:setFilesDir', dir),
+  // Finished files and downloads (files-plan.md, step 3)
+  saveOutput: (req) => ipcRenderer.invoke('files:saveOutput', req),
+  makePdf: (req) => ipcRenderer.invoke('files:makePdf', req),
+  saveFileAs: (p, name) => ipcRenderer.invoke('files:saveAs', p, name),
+  // Working folders (electron/workspace.cjs)
+  workspace: (name, ...args) =>
+    ['get', 'list', 'read', 'write', 'edit', 'mkdir', 'delete', 'undo', 'run', 'stop', 'choose', 'create', 'clear', 'open'].includes(name)
+      ? ipcRenderer.invoke(`workspace:${name}`, ...args)
+      : Promise.resolve({ ok: false, error: 'Unknown workspace call.' }),
+  onWorkspaceOutput: (cb) => {
+    const handler = (_e, d) => cb(d)
+    ipcRenderer.on('workspace:output', handler)
+    return () => ipcRenderer.removeListener('workspace:output', handler)
+  },
   // Theme GIFs (theme-gifs/<theme>/{inchat,outchat})
   initThemeGifs: (ids) => ipcRenderer.invoke('themeGifs:init', ids),
   listThemeGifs: (id) => ipcRenderer.invoke('themeGifs:list', id),
@@ -108,4 +143,9 @@ contextBridge.exposeInMainWorld('unixAPI', {
   deleteChat: (id) => ipcRenderer.invoke('chats:delete', id),
   listProjects: () => ipcRenderer.invoke('projects:list'),
   saveProjects: (projects) => ipcRenderer.invoke('projects:save', projects),
+  listFolders: () => ipcRenderer.invoke('folders:list'),
+  listBackups: () => ipcRenderer.invoke('backups:list'),
+  deleteBackups: (ids) => ipcRenderer.invoke('backups:delete', ids),
+  restoreBackup: (id) => ipcRenderer.invoke('backups:restore', id),
+  saveFolders: (folders) => ipcRenderer.invoke('folders:save', folders),
 })

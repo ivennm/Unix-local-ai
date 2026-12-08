@@ -55,3 +55,41 @@ export const MicIcon = I(
 export const SpeakerIcon = I(<path d="M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />)
 export const ChatIcon =I(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />)
 export const BackIcon = I(<path d="M15 18l-6-6 6-6" />)
+export const GlobeIcon = I(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
+  </>
+)
+
+export const PaperclipIcon = I(<path d="M20.5 11.5 12.4 19.6a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />)
+export const FileIcon = I(
+  <>
+    <path d="M14 2.5H7A2.5 2.5 0 0 0 4.5 5v14A2.5 2.5 0 0 0 7 21.5h10a2.5 2.5 0 0 0 2.5-2.5V8z" />
+    <path d="M14 2.5V8h5.5" />
+  </>
+)
+export const DownloadIcon = I(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />)
+export const ExternalIcon = I(<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />)
+export const CloseIcon = I(<path d="M6 6l12 12M18 6 6 18" />)
+export const UndoIcon = I(<path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />)
+export const TerminalIcon = I(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="m7 9 3 3-3 3M12 15h5" />
+  </>
+)
+export const LockIcon = I(
+  <>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </>
+)
+export const UnlockIcon = I(
+  <>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 7.5-2" />
+  </>
+)
+export const DotsIcon = I(<path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />)
+export const FolderPlusIcon = I(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6" />)

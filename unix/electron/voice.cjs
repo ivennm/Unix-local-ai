@@ -116,13 +116,16 @@ async function transcribe(userData, modelDir, wavPath) {
   } catch (e) {
     throw new Error('Speech recognition failed: ' + lastLines(e.output || e.message))
   }
-  // The result is printed as one JSON line: {"lang": "", ..., "text": " hello world", ...}
-  for (const line of out.split(/\r?\n/)) {
-    const s = line.trim()
-    if (!s.startsWith('{') || !s.includes('"text"')) continue
+  // The result is printed as one JSON line: {"lang": "", ..., "text": " hello world", "timestamps": [...], ...}.
+  // For longer clips the per-token arrays make it so long that the line gets split (about every 8 KB), so the
+  // line can't be parsed as a whole: read the "text" field itself, which comes early.
+  const found = /"text":\s*"((?:[^"\\]|\\.)*)"/.exec(out)
+  if (found) {
     try {
-      return String(JSON.parse(s).text || '').trim()
-    } catch {}
+      return String(JSON.parse(`"${found[1]}"`)).trim()
+    } catch {
+      return found[1].trim()
+    }
   }
   throw new Error('Speech recognition returned no text. ' + lastLines(out))
 }

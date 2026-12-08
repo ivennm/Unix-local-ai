@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { shortName } from './Composer.jsx'
 import { mediaUrl, mediaToGif, showMedia, openMedia, canShowMedia, canSaveMedia, saveMedia } from './ollama.js'
 import { speak, stopSpeaking, onSpeechState } from './speech.js'
-import { SpeakerIcon, StopIcon } from './Icons.jsx'
+import { SpeakerIcon, StopIcon, UndoIcon, TerminalIcon, TrashIcon } from './Icons.jsx'
 import { ReactionGif } from './GifViews.jsx'
+import { WebSteps, WebSources } from './WebSearch.jsx'
+import { MessageFiles, FileSteps } from './Attachments.jsx'
+import { mathDollars } from './mathText.js'
 
 // How close to the bottom (px) still counts as "at the bottom" for auto-scroll.
 const FOLLOW_SLACK = 48
 
+export const MD_PLUGINS = { remark: [remarkGfm, remarkMath], rehype: [[rehypeKatex, { throwOnError: false, strict: 'ignore' }]] }
+
 // reactions: { theme, gifs } of the current theme, or null when in-chat GIFs are off.
-export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions }) {
+export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions, onPreview, onApprove, onUndo }) {
   const bottomRef = useRef(null)
   const [reading, setReading] = useState({ key: null, state: 'idle' })
   useEffect(() => {
@@ -40,7 +48,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
   useEffect(() => {
     followRef.current = true
   }, [chat.id, chat.messages.length])
-  useEffect(toBottom, [chat.id, chat.messages.length, last?.content, last?.thinking, last?.media?.length])
+  useEffect(toBottom, [chat.id, chat.messages.length, last?.content, last?.thinking, last?.media?.length, last?.web, last?.fileSteps, last?.outputs, last?.changes, last?.approval])
 
   return (
     <div className="messages">
@@ -48,6 +56,8 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
         const isLast = i === chat.messages.length - 1
         return (
           <div key={i} className={`msg ${m.role}`}>
+            {m.role === 'assistant' && m.fileSteps && <FileSteps steps={m.fileSteps} busy={generating && isLast} />}
+            {m.role === 'assistant' && m.web && <WebSteps web={m.web} busy={generating && isLast} />}
             {m.role === 'assistant' && m.thinking && (
               <details className="thinking">
                 <summary>Thinking</summary>
@@ -64,7 +74,9 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
             ) : m.role === 'assistant' ? (
               <div className="md">
                 {m.content ? (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                  <ReactMarkdown remarkPlugins={MD_PLUGINS.remark} rehypePlugins={MD_PLUGINS.rehype}>
+                    {mathDollars(m.content)}
+                  </ReactMarkdown>
                 ) : (
                   generating &&
                   isLast && (
@@ -79,6 +91,10 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                     </>
                   )
                 )}
+                {m.web && !(generating && isLast && !m.content) && <WebSources web={m.web} />}
+                <MessageFiles files={m.outputs} outputs onOpen={onPreview} />
+                {m.changes?.length > 0 && <FolderChanges changes={m.changes} busy={generating && isLast} onUndo={(ids) => onUndo?.(i, ids)} onPreview={onPreview} />}
+                {m.approval && generating && isLast && <ApprovalCard q={m.approval} onAnswer={onApprove} />}
                 {m.stopped && <div className="meta">Stopped</div>}
                 {m.gif && reactions && m.gif.theme === reactions.theme && (
                   <ReactionGif
@@ -88,7 +104,10 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 )}
               </div>
             ) : (
-              <div className="user-text">{m.content}</div>
+              <>
+                <MessageFiles files={m.files} onOpen={onPreview} />
+                {m.content && <div className="user-text">{m.content}</div>}
+              </>
             )}
             {m.role === 'assistant' && m.model && (
               <div className="meta">
@@ -109,6 +128,92 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
         )
       })}
       <div ref={bottomRef} />
+    </div>
+  )
+}
+
+// What a reply changed in the project's working folder, each with Undo (and Undo all).
+function FolderChanges({ changes, busy, onUndo, onPreview }) {
+  // One line per file: its first change decides "created" vs "changed"; undo takes all of its changes back.
+  const byFile = []
+  for (const c of changes) {
+    const f = byFile.find((x) => x.rel === c.rel)
+    if (f) {
+      f.ids.push(c.id)
+      f.undone = f.undone && c.undone
+      if (c.action === 'deleted') f.action = 'deleted'
+      if (c.path) f.path = c.path
+    } else byFile.push({ ...c, ids: [c.id], undone: !!c.undone })
+  }
+  const open = byFile.filter((f) => !f.undone)
+  const label = { created: 'new', changed: 'changed', deleted: 'deleted' }
+  return (
+    <div className="folder-changes">
+      <div className="folder-changes-head">
+        <span>
+          Changed in the working folder · {byFile.length} file{byFile.length === 1 ? '' : 's'}
+        </span>
+        {!busy && open.length > 1 && (
+          <button className="ghost small-btn" onClick={() => onUndo(open.flatMap((f) => f.ids))}>
+            <UndoIcon width={13} height={13} /> Undo all
+          </button>
+        )}
+      </div>
+      {byFile.map((f) => (
+        <div key={f.rel} className={`folder-change ${f.undone ? 'undone' : ''}`}>
+          {f.path && f.action !== 'deleted' && !f.undone ? (
+            <button className="linkish" onClick={() => onPreview?.({ name: f.rel.split('/').pop(), path: f.path, kind: f.kind || 'text' })}>
+              {f.rel}
+            </button>
+          ) : (
+            <span>{f.rel}</span>
+          )}
+          <span className={`tag ${f.action}`}>{f.undone ? 'undone' : label[f.action] || f.action}</span>
+          {!busy && !f.undone && (
+            <button className="ghost small-btn" title="Put this file back the way it was" onClick={() => onUndo(f.ids)}>
+              <UndoIcon width={13} height={13} /> Undo
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// The AI wants to run a command or delete something: the user decides.
+function ApprovalCard({ q, onAnswer }) {
+  return (
+    <div className="approval-card" role="alertdialog">
+      {q.type === 'run' ? (
+        <>
+          <div className="approval-title">
+            <TerminalIcon width={16} height={16} /> Run this command in the working folder?
+          </div>
+          <pre className="approval-command">{q.command}</pre>
+          <div className="dim small">It can do anything you could do on this PC. Only run it if it looks right.</div>
+        </>
+      ) : (
+        <>
+          <div className="approval-title">
+            <TrashIcon width={16} height={16} /> Delete this from the working folder?
+          </div>
+          <pre className="approval-command">{q.path}</pre>
+          <div className="dim small">A copy is kept, so it can be undone.</div>
+        </>
+      )}
+      <div className="approval-actions">
+        <button className="primary" onClick={() => onAnswer('yes')}>
+          {q.type === 'run' ? 'Run' : 'Delete'}
+        </button>
+        <button className="ghost" onClick={() => onAnswer('no')}>
+          {q.type === 'run' ? 'Don’t run' : 'Keep it'}
+        </button>
+        {q.type === 'run' && (
+          <button className="ghost" title="Run this exact command without asking in this project from now on" onClick={() => onAnswer('always')}>
+            Always allow in this project
+          </button>
+        )}
+      </div>
     </div>
   )
 }
