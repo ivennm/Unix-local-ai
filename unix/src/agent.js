@@ -127,9 +127,11 @@ export async function chatWithTools({ model, messages, num_ctx, signal, toolsets
 
     // Text written before a tool call: a short preamble ("Let me look that up") goes with the thinking; a real piece
     // of the answer (worked solutions before "I've also made a file") stays in the reply. Only before the first tool
-    // call: later text is the model working (a coding agent thinking aloud between steps).
+    // call, or before making a file (solutions written after reading pages with a tool): other later text is the model
+    // working (a coding agent thinking aloud between steps).
     const before = roundText.replace(BROKEN_CALL_ALL, '').trim()
-    if (before.length > 300 && !msgs.some((m) => m.role === 'tool')) {
+    const makesFile = calls.some((c) => /^(create_|fill_)/.test(c.function?.name || ''))
+    if (before.length > 300 && (makesFile || !msgs.some((m) => m.role === 'tool'))) {
       kept = show(before)
       onUpdate({ content: kept, thinking })
     } else if (before) {

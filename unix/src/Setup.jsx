@@ -164,7 +164,8 @@ function Features({ hw, info, picked, setPicked, onBack, onNext }) {
                   {on && chosen && !chosen.verified && <span className="tag">Experimental</span>}
                 </div>
                 <div className="dim small">{f.description}</div>
-                {f.optIn && on && <div className="small bad">{f.warning}</div>}
+                {f.available && (chosen || rec)?.bestFor && <div className="small best-for">{(chosen || rec).bestFor}</div>}
+                {f.optIn && on &&<div className="small bad">{f.warning}</div>}
                 {f.available && !rec && hw && <div className="small reason">{unsupportedText(f.id, hw)}</div>}
                 {f.available && chosen && rec && (
                   <div className="small feature-model">

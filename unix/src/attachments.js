@@ -363,8 +363,9 @@ export function fileInstructions(files, { tools }) {
   return (
     `The user attached files: ${list}. Refer to them by name. If a file holds an assignment, worksheet or questions, ` +
     'answer every question in order, label each answer with its question number, show your working, and say which ' +
-    'answers you are unsure of (if any). When you also make a file of it, the working goes in the file and the chat gets ' +
-    'only the short list of answers. Read carefully: copy numbers and wording from the file exactly, and never invent ' +
+    'answers you are unsure of (if any). Solve in your reply, not in your thinking: think only long enough to know what ' +
+    'is asked, then write the solutions in the chat question by question, so the user watches them being worked out. ' +
+    'Read carefully: copy numbers and wording from the file exactly, and never invent ' +
     'content that is not in it.' +
     (tools ? ' Some files may be only partly included; use the file tools to read the rest before answering about it.' : '')
   )

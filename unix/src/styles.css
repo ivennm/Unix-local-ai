@@ -267,6 +267,9 @@ button.model-row:hover { background: var(--hover); }
 .model-row.state-unsupported .model-row-sub { color: var(--bad); }
 .model-row.state-downloading .model-row-sub, .model-row.state-incomplete .model-row-sub { color: var(--warn); }
 .model-row-reason { display: block; color: var(--dim); margin-top: 2px; }
+/* What the model is best for (catalog bestFor), under its name. */
+.model-row-hint { display: block; margin-top: 2px; color: var(--text); opacity: 0.72; line-height: 1.35; }
+.best-for { margin-top: 3px; opacity: 0.85; }
 .get-it {
   padding: 3px 10px; border-radius: 6px; border: 1px solid var(--accent); background: transparent;
   color: var(--accent); font-size: 12px;

@@ -317,7 +317,10 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
               return (
                 <button key={f.id} className={`model-row ${active ? 'active' : ''}`} onClick={() => pick(s.installedEntry.model, f.id)}>
                   <span className="model-row-label">{f.label}</span>
-                  <span className="model-row-sub">{s.installedEntry.name}</span>
+                  <span className="model-row-sub">
+                    {s.installedEntry.name}
+                    {s.installedEntry.bestFor && <span className="model-row-hint">{s.installedEntry.bestFor}</span>}
+                  </span>
                   {active && <span className="model-row-check">✓</span>}
                 </button>
               )

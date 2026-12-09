@@ -665,12 +665,13 @@ export function docInstructions({ hasFiles, forms, books }) {
     'Make a file only when the user asks for one (a document, file, PDF, Word, Excel, slides, "a completed version"), ' +
     (hasFiles
       ? 'or when they ask you to do, complete or finish an attached assignment (an assignment sent with no request, or with ' +
-        'just "this", counts as asking): then also hand back the completed version as a file ' +
-        '(a Word file only for a Word assignment; for a PDF, photo or anything else, a PDF), with every question followed by its answer and working. ' +
+        'just "this", counts as asking): first write the full solutions in the chat, question by question with the working, ' +
+        'then hand back the completed version as a file with the same solutions ' +
+        '(a Word file only for a Word assignment; for a PDF, photo or anything else, a PDF), every question followed by its answer and working. ' +
         'When they ask for help with it, or to explain or check it, teach in the chat instead: the working step by step and the answers, no file. '
       : '') +
     (forms ? 'For an attached fillable PDF form, use fill_pdf_form with its exact field names instead of a new PDF. ' : '') +
     (books ? 'For an attached Excel workbook, use fill_spreadsheet to fill its cells. ' : '') +
-    'Put the full work in the file and keep your chat reply short. Otherwise just answer in the chat.'
+    'For other files, put the full content in the file and keep your chat reply short. Otherwise just answer in the chat.'
   )
 }

@@ -651,6 +651,7 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
                 <td>
                   <div className="folder-label">{f.label}</div>
                   <div className="dim small">{f.description}</div>
+                  {e?.bestFor && <div className="small best-for">{e.bestFor}</div>}
                   {f.optIn && s.state === 'installed' && <div className="small bad">{f.warning}</div>}
                 </td>
                 <td>
