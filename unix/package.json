@@ -4,7 +4,7 @@
   "description": "Local AI chat on your GPU",
   "author": "iven",
   "private": true,
-  "version": "0.9.2",
+  "version": "0.9.3",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

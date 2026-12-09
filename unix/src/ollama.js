@@ -128,6 +128,25 @@ export async function listModels() {
   return models.map((m) => ({ name: m.name, size: m.size }))
 }
 
+// Whether a model can see images (Ollama's "vision" capability). A model without it drops images without a word,
+// so pages that need looking at are described instead. Unknown (Ollama unreachable): assume it can.
+const seeing = new Map()
+export function modelCanSee(model) {
+  if (!seeing.has(model)) {
+    seeing.set(
+      model,
+      fetch(`${BASE}/api/show`, { method: 'POST', body: JSON.stringify({ model }) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => (Array.isArray(j?.capabilities) ? j.capabilities.includes('vision') : true))
+        .catch(() => {
+          seeing.delete(model)
+          return true
+        })
+    )
+  }
+  return seeing.get(model)
+}
+
 // Which models are loaded right now, and how much of each sits in VRAM.
 export async function listLoaded() {
   const r = await fetch(`${BASE}/api/ps`)
@@ -167,6 +186,38 @@ export const webRestart = () => api?.webRestart()
 export const webOpenLog = () => api?.webOpenLog()
 export const webRemove = () => (api ? api.webRemove() : Promise.resolve(desktopOnly))
 
+// Some chat templates (Qwen's) refuse a system message anywhere but first: "System message must be at the
+// beginning". System messages at the start are joined into one; a later one (web results, "stop using tools now",
+// a retry note) becomes a note from the app inside the user message next to it, or its own user message.
+export function placeSystemMessages(messages) {
+  const out = []
+  let lead = true
+  for (const m of messages) {
+    if (m.role !== 'system') {
+      lead = false
+      out.push({ ...m })
+      continue
+    }
+    const text = String(m.content || '')
+    if (lead) {
+      if (out.length) out[0].content += `\n\n${text}`
+      else out.push({ role: 'system', content: text })
+      continue
+    }
+    const prev = out[out.length - 1]
+    if (prev?.role === 'user') prev.content = `${prev.content}\n\n[Note from the app: ${text}]`
+    else out.push({ role: 'user', content: `[Note from the app: ${text}]`, fromApp: true })
+  }
+  // A note followed by the user's own message: put the note in front of it instead (web results before a question).
+  for (let i = out.length - 2; i >= 0; i--) {
+    if (out[i].fromApp && out[i + 1].role === 'user') {
+      out[i + 1].content = `${out[i].content}\n\n${out[i + 1].content}`
+      out.splice(i, 1)
+    }
+  }
+  return out.map(({ fromApp, ...m }) => m)
+}
+
 // Stream a chat completion. onChunk receives {content, thinking} deltas.
 // tools: Ollama tool definitions (optional). The returned stats carry the model's toolCalls ([] if none).
 export async function streamChat({ model, messages, num_ctx, signal, onChunk, tools }) {
@@ -175,7 +226,7 @@ export async function streamChat({ model, messages, num_ctx, signal, onChunk, to
     signal,
     body: JSON.stringify({
       model,
-      messages,
+      messages: placeSystemMessages(messages),
       stream: true,
       keep_alive: '15m',
       options: { num_ctx },

@@ -78,6 +78,15 @@ export async function pdfDoc(path) {
 
 // A page with almost no text is a scan (or a full-page picture): the model needs to see it.
 const SCANNED_BELOW = 80
+// Math set in a font pdf.js can't map (matrices, vectors, equations) comes out as private-use symbols: the words
+// are there but the numbers aren't. Such a page also goes to the model as a picture, so it reads them off the page.
+const UNREADABLE = /[-�]/g
+const garbled = (t) => {
+  const n = (t.match(UNREADABLE) || []).length
+  return n >= 5 && n / Math.max(1, t.replace(/\s/g, '').length) >= 0.03
+}
+const MISSING_NOTE =
+  "(Some symbols on this page, usually math, could not be read from its text. Don't guess them: look at the page, or ask the user.)"
 const TEXT_PAGE_CHARS = 3000 // a "page" of a text file, for the page tools
 
 async function readPdf(path) {
@@ -109,7 +118,13 @@ async function readPdf(path) {
       }
     }
   } catch {}
-  return { kind: 'pdf', pages, scanned: pages.map((t) => t.replace(/\s/g, '').length < SCANNED_BELOW), fields }
+  return {
+    kind: 'pdf',
+    pages: pages.map((t) => t.replace(UNREADABLE, ' ')),
+    scanned: pages.map((t) => t.replace(/\s/g, '').length < SCANNED_BELOW),
+    garbled: pages.map(garbled),
+    fields,
+  }
 }
 
 async function readText(path) {
@@ -235,7 +250,7 @@ const range = (a, b) => (a === b ? `page ${a}` : `pages ${a}–${b}`)
  * files is the numbered list of every attachment in the chat (for the tools), and partial is true when something
  * didn't fit (so the model needs the page tools to see it).
  */
-export async function withAttachments(messages, { num_ctx, tools, onStep }) {
+export async function withAttachments(messages, { num_ctx, tools, onStep, vision = true }) {
   const out = messages.map((m) => ({ ...m }))
   const files = []
   for (const m of out) for (const f of m.files || []) files.push({ ...f, n: files.length + 1 })
@@ -243,7 +258,8 @@ export async function withAttachments(messages, { num_ctx, tools, onStep }) {
 
   // Half the context for attachments; the conversation, the instructions and the answer share the rest.
   let budget = Math.floor(num_ctx * 0.5)
-  let imagesLeft = num_ctx >= 16384 ? 6 : 3
+  // A model that can't see gets no images: they'd be dropped, and the page notes say what's missing instead.
+  let imagesLeft = !vision ? 0 : num_ctx >= 16384 ? 6 : 3
   let partial = false
   const byPath = new Map(files.map((f) => [f.path, f]))
 
@@ -304,6 +320,18 @@ export async function withAttachments(messages, { num_ctx, tools, onStep }) {
           const t = tokens(doc.pages[p]) + 10
           if (used + t > budget) break
           used += t
+          if (doc.garbled?.[p]) {
+            // Text with its math missing: the words, plus the page as a picture for the numbers.
+            if (imagesLeft > 0 && budget - used >= IMAGE_TOKENS) {
+              images.push(await pdfPageImage(f.path, p + 1))
+              imagesLeft--
+              used += IMAGE_TOKENS
+              shown.push(`--- Page ${p + 1} (its math didn't come through as text: read the numbers from the attached image of this page) ---\n${doc.pages[p]}`)
+            } else {
+              shown.push(`--- Page ${p + 1} ---\n${MISSING_NOTE}\n${doc.pages[p]}`)
+            }
+            continue
+          }
           shown.push(f.kind === 'pdf' ? `--- Page ${p + 1} ---\n${doc.pages[p]}` : doc.pages[p])
         }
         budget -= used
@@ -335,7 +363,8 @@ export function fileInstructions(files, { tools }) {
   return (
     `The user attached files: ${list}. Refer to them by name. If a file holds an assignment, worksheet or questions, ` +
     'answer every question in order, label each answer with its question number, show your working, and say which ' +
-    'answers you are unsure of (if any). Read carefully: copy numbers and wording from the file exactly, and never invent ' +
+    'answers you are unsure of (if any). When you also make a file of it, the working goes in the file and the chat gets ' +
+    'only the short list of answers. Read carefully: copy numbers and wording from the file exactly, and never invent ' +
     'content that is not in it.' +
     (tools ? ' Some files may be only partly included; use the file tools to read the rest before answering about it.' : '')
   )
@@ -464,7 +493,11 @@ export function createFileToolset({ files, num_ctx, onStep }) {
     const parts = []
     let used = 0
     for (let p = from; p <= to; p++) {
-      const t = doc.scanned[p - 1] ? '(a scanned page: look at it with view_file_page)' : doc.pages[p - 1]
+      const t = doc.scanned[p - 1]
+        ? '(a scanned page: look at it with view_file_page)'
+        : doc.garbled?.[p - 1]
+          ? `(Its math didn't come through as text: look at the page with view_file_page for the numbers.)\n${doc.pages[p - 1]}`
+          : doc.pages[p - 1]
       if (used + tokens(t) > pageBudget && parts.length) {
         to = p - 1
         break

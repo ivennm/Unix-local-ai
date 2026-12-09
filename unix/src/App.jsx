@@ -24,6 +24,7 @@ import {
   getWebStatus,
   onWebStatus,
   workspace,
+  modelCanSee,
 } from './ollama.js'
 import { webInstructions, createWebToolset, chatWithWebSimple, withSources } from './webTools.js'
 import { chatWithTools, NoToolsError } from './agent.js'
@@ -544,7 +545,7 @@ export default function App() {
         history
           .filter((m) => !m.media && !m.kind)
           .map((m) => ({ role: m.role, content: withSources(m), ...(m.files?.length ? { files: m.files } : {}) })),
-        { num_ctx, tools: toolsOn, onStep: onFileStep }
+        { num_ctx, tools: toolsOn, onStep: onFileStep, vision: await modelCanSee(model) }
       )
       const fileTools = toolsOn && prepared.partial
       const forms = prepared.files.some((f) => f.kind === 'pdf' && f.fields?.length)

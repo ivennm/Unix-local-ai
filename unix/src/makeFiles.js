@@ -664,7 +664,8 @@ export function docInstructions({ hasFiles, forms, books }) {
     'You can create files with create_document (PDF, Word, text or code), create_spreadsheet and create_presentation. ' +
     'Make a file only when the user asks for one (a document, file, PDF, Word, Excel, slides, "a completed version"), ' +
     (hasFiles
-      ? 'or when they ask you to do, complete or finish an attached assignment: then also hand back the completed version as a file ' +
+      ? 'or when they ask you to do, complete or finish an attached assignment (an assignment sent with no request, or with ' +
+        'just "this", counts as asking): then also hand back the completed version as a file ' +
         '(a Word file only for a Word assignment; for a PDF, photo or anything else, a PDF), with every question followed by its answer and working. ' +
         'When they ask for help with it, or to explain or check it, teach in the chat instead: the working step by step and the answers, no file. '
       : '') +
