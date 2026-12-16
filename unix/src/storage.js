@@ -3,10 +3,15 @@
 // Phone or Mac through Mobile mode: the same files on the PC, through the gateway (electron/gateway.cjs).
 // Browser (npm run dev): falls back to localStorage so the UI still works.
 
+import { remote } from './remote.js'
+
 const api = typeof window !== 'undefined' ? window.unixAPI : undefined
 export const isDesktop = !!api
 // The copy a phone or Mac opens through Mobile mode (electron/gateway.cjs sets this). PC-only controls hide there.
 export const isRemote = typeof window !== 'undefined' && !!window.unixRemote
+
+// This page, for as long as it's open: tells the PC who saved a chat and who is waiting in line (src/gpuQueue.js).
+export const CLIENT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 const LS = {
   get(k, d) {
@@ -25,7 +30,7 @@ const LS = {
 async function pc(method, route, body) {
   const r = await fetch(`/__unix${route}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: { 'X-Unix-Client': CLIENT, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `The PC answered ${r.status}`)
@@ -77,6 +82,19 @@ export async function loadChats() {
   LS.set('unix.chats', { [chat.id]: chat })
   localStorage.removeItem('unix.messages')
   return [chat]
+}
+
+// One chat as it is on the PC now, or null if it's gone.
+export async function loadChat(id) {
+  if (api) return api.getChat(id)
+  if (isRemote) return pc('GET', `/chats/${id}`)
+  return LS.get('unix.chats', {})[id] || null
+}
+
+// cb({ kind: 'chat' | 'projects' | 'folders', id? }): another device changed something.
+export const onChatsChanged = (cb) => {
+  const from = api || remote
+  return from?.onChatsChanged ? from.onChatsChanged((c) => c?.by !== CLIENT && cb(c)) : () => {}
 }
 
 export async function saveChat(chat) {

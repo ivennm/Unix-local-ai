@@ -128,6 +128,23 @@ contextBridge.exposeInMainWorld('unixAPI', {
   },
   getSettings: () => ipcRenderer.invoke('settings:get'),
   // Mobile mode gateway (electron/gateway.cjs)
+  // The line for the graphics card (electron/gpuQueue.cjs)
+  queue: (name, req) =>
+    ['join', 'start', 'beat', 'leave', 'bye', 'snapshot'].includes(name)
+      ? ipcRenderer.invoke(`queue:${name}`, req || {})
+      : Promise.resolve({ ok: false, error: 'Unknown queue call.' }),
+  onQueue: (cb) => {
+    const handler = (_e, s) => cb(s)
+    ipcRenderer.on('queue:update', handler)
+    return () => ipcRenderer.removeListener('queue:update', handler)
+  },
+  // Chats changed on another device
+  getChat: (id) => ipcRenderer.invoke('chats:get', id),
+  onChatsChanged: (cb) => {
+    const handler = (_e, c) => cb(c)
+    ipcRenderer.on('chats:changed', handler)
+    return () => ipcRenderer.removeListener('chats:changed', handler)
+  },
   mobileStatus: () => ipcRenderer.invoke('mobile:status'),
   retryMobile: () => ipcRenderer.invoke('mobile:retry'),
   onMobileStatus: (cb) => {

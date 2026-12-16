@@ -38,7 +38,8 @@ export default function Composer({
 }) {
   const [text, setText] = useState('')
   const ref = useRef(null)
-  const busy = status !== 'idle'
+  // While this chat is answering you can keep typing: the message waits behind the reply (App.jsx).
+  const busy = status === 'loading'
   const pending = usePendingFiles({ onError })
   const dropping = useFileDrop(pending.add, !!attachAvailable)
 
@@ -211,14 +212,15 @@ export default function Composer({
                 {mic === 'transcribing' ? <span className="spinner" /> : <MicIcon />}
               </button>
             )}
-            {status === 'generating' ? (
+            {status === 'generating' && (
               <button className="send" title="Stop" onClick={onStop}>
                 <StopIcon />
               </button>
-            ) : (
+            )}
+            {(status !== 'generating' || canSend) && (
               <button
                 className="send"
-                title={pending.uploading ? 'Adding files…' : 'Send (Enter)'}
+                title={pending.uploading ? 'Adding files…' : status === 'generating' ? 'Send after this reply (Enter)' : 'Send (Enter)'}
                 onClick={submit}
                 disabled={!canSend}
               >

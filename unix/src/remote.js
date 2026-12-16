@@ -20,21 +20,6 @@ function decode(v) {
   return v
 }
 
-// Mobile mode turned off on the PC: Unix answers every request with 503 and X-Unix-Mobile: off. Reload, so the
-// service worker (public/sw.js) shows the "Mobile mode is off" page instead of error messages in the chat.
-if (typeof window !== 'undefined' && window.unixRemote) {
-  const fetchPc = window.fetch.bind(window)
-  let reloading = false
-  window.fetch = async (...args) => {
-    const r = await fetchPc(...args)
-    if (r.status === 503 && r.headers.get('X-Unix-Mobile') === 'off' && !reloading) {
-      reloading = true
-      location.reload()
-    }
-    return r
-  }
-}
-
 async function call(name, ...args) {
   let r
   try {
@@ -60,8 +45,6 @@ function on(channel, cb) {
   handlers.get(channel).add(cb)
   if (!stream) {
     stream = new EventSource('/__unix/events')
-    // The PC closes the stream when Mobile mode goes off: check why (the fetch above reloads if so).
-    stream.onerror = () => fetch('./manifest.webmanifest', { cache: 'no-store' }).catch(() => {})
     stream.onmessage = (e) => {
       try {
         const { channel: ch, data } = JSON.parse(e.data)
@@ -75,6 +58,14 @@ function on(channel, cb) {
 export const remote =
   typeof window !== 'undefined' && window.unixRemote
     ? {
+        // closing: the page is going away, so the browser has to finish sending this without it.
+        queue: (name, req, { closing } = {}) => {
+          if (!closing) return call(`queue:${name}`, req || {})
+          const body = new Blob([JSON.stringify({ args: [req || {}] })], { type: 'application/json' })
+          return Promise.resolve(navigator.sendBeacon(`/__unix/call/queue:${name}`, body))
+        },
+        onQueue: (cb) => on('queue:update', cb),
+        onChatsChanged: (cb) => on('chats:changed', cb),
         scanHardware: (force) => call('hardware:scan', !!force).then((r) => (r?.ok === false ? null : r)),
         comfyFound: () => call('comfy:found'),
         comfyInstalled: () => call('comfy:installed').then((r) => (Array.isArray(r) ? r : [])),

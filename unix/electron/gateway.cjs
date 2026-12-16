@@ -70,7 +70,7 @@ const problem = (error, link) => {
 // This PC's Tailscale identity: its HTTPS name, the signed-in user, and the other devices (for naming who's connected).
 async function tailscaleInfo() {
   const r = await ts(['status', '--json'])
-  if (r.missing) throw problem('Tailscale isn’t installed on this PC. Install it, sign in, then try again.', 'https://tailscale.com/download')
+  if (r.missing) throw Object.assign(problem('Tailscale isn’t installed on this PC. Install it, sign in, then try again.', 'https://tailscale.com/download'), { missing: true })
   let s
   try {
     s = JSON.parse(r.out)
@@ -111,19 +111,18 @@ async function currentServeTarget(host) {
 //   calls: { 'media:generate': fn, 'voice:speak': fn, … } (the same functions the PC window uses over IPC)
 //   mediaAllowed(path): whether a file is a generated image/video the phone may load
 //   version: this Unix's version, reported by /__unix/hello
-function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = () => false, version = '' }) {
+//   onStoreChange({ kind: 'chat' | 'projects' | 'folders', id? }, client): a phone saved something
+function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = () => false, version = '', onStoreChange = () => {} }) {
   const listeners = new Set() // open /__unix/events streams
   let status = { state: 'off' }
   let server = null
   let info = null // tailscaleInfo() while on
-  let device = null // { name, os, lastSeen }
+  const devices = new Map() // name → { os, lastSeen }: which devices are using the PC
+  let retryTimer = null
   let deviceTimer = null
   let job = Promise.resolve() // start/stop run one after another
   let wanted = false
   let published = false // this gateway set up `tailscale serve`, so it's ours to remove
-  // Mobile mode turned off while Unix stays open: the address stays up but only answers "Mobile mode is off",
-  // so a phone shows that at once instead of waiting on an address that's gone. Closing Unix removes it.
-  let paused = false
 
   const set = (s) => {
     status = s
@@ -131,7 +130,7 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
   }
   const publicStatus = () => ({
     ...status,
-    device: status.state === 'on' && device && Date.now() - device.lastSeen < DEVICE_IDLE_MS ? { name: device.name, os: device.os } : null,
+    devices: status.state === 'on' ? [...devices].filter(([, d]) => Date.now() - d.lastSeen < DEVICE_IDLE_MS).map(([name, d]) => ({ name, os: d.os })) : [],
   })
 
   // ---- HTTP ----
@@ -152,15 +151,10 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
       return res.end('This Unix belongs to someone else. Only its owner’s Tailscale account can use it.')
     }
-    // The Mac app asks this to find the PC: "this is Unix", and whether Mobile mode is on. Answered even while
-    // paused, so it can tell "Mobile mode is off" from "Unix isn't running".
+    // The Mac app asks this to find the PC: "this is Unix". mobile is always true now; up to 0.9.7 it could be off.
     if (req.method === 'GET' && req.url.split('?')[0] === '/__unix/hello') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-      return res.end(JSON.stringify({ app: 'unix', mobile: !paused, version, host: info.host }))
-    }
-    if (paused) {
-      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Unix-Mobile': 'off' })
-      return res.end('Mobile mode is off on the PC.')
+      return res.end(JSON.stringify({ app: 'unix', mobile: true, version, host: info.host }))
     }
     seen(req)
     const url = new URL(req.url, 'http://x')
@@ -173,14 +167,21 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
     serveFile(res, url.pathname)
   }
 
-  // Remember which device is talking to us (shown on the PC's lock card).
-  function seen(req) {
+  function deviceName(req) {
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
     const known = info.devices.get(ip)
     const ua = String(req.headers['user-agent'] || '')
-    const name = known?.name || (/iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Macintosh/.test(ua) ? 'Mac' : 'A device')
-    const changed = !device || device.name !== name || Date.now() - device.lastSeen >= DEVICE_IDLE_MS
-    device = { name, os: known?.os || '', lastSeen: Date.now() }
+    const named = known?.name && known.name !== 'localhost' ? known.name : null // some iPhones report that
+    const name = named || (/iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Macintosh/.test(ua) ? 'Mac' : 'A device')
+    return { name, os: known?.os || '' }
+  }
+
+  // Remember which devices are talking to us (shown on the PC's Mobile mode page).
+  function seen(req) {
+    const { name, os } = deviceName(req)
+    const was = devices.get(name)
+    const changed = !was || Date.now() - was.lastSeen >= DEVICE_IDLE_MS
+    devices.set(name, { os, lastSeen: Date.now() })
     if (changed) onStatus(publicStatus())
     clearTimeout(deviceTimer)
     deviceTimer = setTimeout(() => onStatus(publicStatus()), DEVICE_IDLE_MS + 1000)
@@ -238,30 +239,38 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
         const fn = Object.hasOwn(calls, call[1]) ? calls[call[1]] : null
         if (!fn) return json(404, { error: 'Not available on the phone.' })
         const { args = [] } = (await readBody(req)) || {}
+        // The line for the graphics card: the device's name comes from here, not from the page.
+        if (call[1].startsWith('queue:')) return json(200, { result: await fn(args?.[0] || {}, deviceName(req).name) })
         return json(200, { result: encode(await fn(...decode(Array.isArray(args) ? args : []))) })
       }
       if (req.method === 'GET' && route === '/events') return events(req, res)
       if ((req.method === 'GET' || req.method === 'HEAD') && route === '/media') return media(req, res)
       const chat = route.match(/^\/chats\/([a-z0-9-]+)$/i)
+      const changed = (change) => onStoreChange(change, String(req.headers['x-unix-client'] || 'phone').slice(0, 60))
+      if (req.method === 'GET' && chat) return json(200, await s.getChat(chat[1]))
       if (req.method === 'GET' && route === '/chats') return json(200, await s.listChats())
       if (req.method === 'GET' && route === '/projects') return json(200, await s.listProjects())
       if (req.method === 'PUT' && route === '/projects') {
         await s.saveProjects(await readBody(req))
+        changed({ kind: 'projects' })
         return json(204)
       }
       if (req.method === 'GET' && route === '/folders') return json(200, (await s.listFolders?.()) || [])
       if (req.method === 'PUT' && route === '/folders' && s.saveFolders) {
         await s.saveFolders(await readBody(req))
+        changed({ kind: 'folders' })
         return json(204)
       }
       if (req.method === 'PUT' && chat) {
         const body = await readBody(req)
         if (body?.id !== chat[1]) return json(400, { error: 'Chat id does not match.' })
         await s.saveChat(body)
+        changed({ kind: 'chat', id: chat[1] })
         return json(204)
       }
       if (req.method === 'DELETE' && chat) {
         await s.deleteChat(chat[1])
+        changed({ kind: 'chat', id: chat[1] })
         return json(204)
       }
       json(404, { error: 'Not found' })
@@ -380,11 +389,14 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
 
   // ---- on / off ----
 
-  async function start() {
-    paused = false
-    set({ state: 'starting' })
+  async function start({ quiet = false } = {}) {
+    clearTimeout(retryTimer)
+    if (!wanted) return
+    if (!quiet) set({ state: 'starting' })
+    let found = false
     try {
       info = await tailscaleInfo()
+      found = true
       if (!server) server = await listen()
       await publish()
       published = true
@@ -393,26 +405,18 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
       if (wanted) set({ state: 'on', url, qr })
     } catch (e) {
       await closeServer()
-      if (wanted) set({ state: 'error', error: e.message, link: e.link || null })
+      if (!wanted) return
+      set({ state: 'error', error: e.message, link: e.link || null })
+      // Tailscale wasn't ready (often it starts after Unix does): look again now and then, without a fuss.
+      if (!found && !e.missing) retryTimer = setTimeout(() => queue(() => start({ quiet: true })), 60000)
     }
   }
 
-  // Mobile mode off: phones get "Mobile mode is off" (see paused) until it's back on or Unix closes.
-  async function pause() {
-    if (!published || !server) return stop()
-    paused = true
-    device = null
-    clearTimeout(deviceTimer)
-    for (const l of listeners) l.res.end()
-    listeners.clear()
-    set({ state: 'off' })
-  }
-
   async function stop() {
-    paused = false
+    clearTimeout(retryTimer)
     const host = info?.host
     info = null
-    device = null
+    devices.clear()
     clearTimeout(deviceTimer)
     await closeServer()
     // Only remove what this gateway set up: if it never got going (say, the port was taken), the serve entry
@@ -448,14 +452,17 @@ function createGateway({ ollamaUrl, onStatus, store, calls = {}, mediaAllowed = 
       const line = `data: ${JSON.stringify({ channel, data: encode(data) })}\n\n`
       for (const l of listeners) l.res.write(line)
     },
-    // Turn the gateway on or off to match Mobile mode.
+    // On for as long as Unix is open (main.cjs).
     setEnabled(on) {
       if (on === wanted && status.state !== 'error') return job
       wanted = on
-      return queue(on ? start : pause)
+      return queue(() => (on ? start() : stop()))
     },
-    retry: () => (wanted ? queue(start) : job),
-    // When Mobile mode is off at startup: remove a serve entry left behind if Unix didn't close cleanly.
+    retry: () => {
+      wanted = true
+      return queue(() => start())
+    },
+    // Before setup is done: remove a serve entry left behind if Unix didn't close cleanly.
     cleanupStale: () => queue(async () => {
       if (wanted) return
       try {

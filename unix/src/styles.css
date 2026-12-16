@@ -59,16 +59,16 @@ code { font-family: 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace; }
 .shell { display: flex; height: 100vh; overflow: hidden; }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 
-/* "Mobile mode is on…" when a sidebar button is clicked while it's on (App.jsx). */
-.mobile-notice {
-  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 30;
-  max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 999px;
+/* A short message at the bottom of the page, e.g. "Message queued." (App.jsx). */
+.toast {
+  position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 30;
+  max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 16px; width: max-content;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-  font-size: 14px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-  animation: mobile-notice-in 0.18s ease-out;
+  font-size: 14px; text-align: center; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  animation: toast-in 0.18s ease-out;
 }
-@keyframes mobile-notice-in {
-  from { opacity: 0; transform: translate(-50%, 6px); }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
 }
 
 /* ---------- Sidebar ---------- */
@@ -151,6 +151,21 @@ code { font-family: 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace; }
 .recent:hover, .recent.active { background: var(--hover); }
 .recent-title { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .recent input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--accent); border-radius: 5px; padding: 2px 6px; }
+/* The queue and finished replies (App.jsx marks, electron/gpuQueue.cjs). */
+.recent.marked { background: var(--accent-soft); }
+.recent.marked .recent-title { font-weight: 600; }
+.chat-mark {
+  min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: 11px; line-height: 18px; text-align: center; flex-shrink: 0;
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--dim);
+}
+.chat-mark.ask { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+.chat-dot { width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.spinner.chat-busy { width: 12px; height: 12px; margin-right: 3px; flex-shrink: 0; }
+.has-mark { position: relative; }
+.has-mark::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.queue-line { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; padding: 4px 0; }
+.follow-up .user-text { opacity: 0.65; }
+.follow-up .queue-line { justify-content: flex-end; }
 .recent-actions { display: none; gap: 2px; }
 .recent:hover .recent-actions { display: flex; }
 .mini { display: grid; place-items: center; width: 28px; height: 28px; border: none; border-radius: 5px; background: transparent; color: var(--dim); }
@@ -632,25 +647,7 @@ video.media-item { cursor: default; }
 .tip-bottom .tip { top: calc(100% + 6px); left: 0; }
 .tip-right .tip { left: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
 
-.mobile-switch {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
-  border: none; border-radius: 8px; background: transparent; color: var(--text); text-align: left; font-size: 15px;
-}
-.mobile-switch:hover { background: var(--hover); }
-.mobile-switch svg { color: var(--dim); flex-shrink: 0; }
-.mobile-switch.on svg { color: var(--accent); }
-.mobile-switch-label { flex: 1; }
-.settings-section .mobile-switch { max-width: 280px; margin: 0 0 6px -10px; }
-.switch-track {
-  position: relative; width: 34px; height: 20px; flex-shrink: 0; border-radius: 999px;
-  background: var(--panel-2); border: 1px solid var(--border); transition: background 0.15s, border-color 0.15s;
-}
-.switch-knob {
-  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--dim); transition: transform 0.15s, background 0.15s;
-}
-.mobile-switch.on .switch-track { background: var(--accent); border-color: var(--accent); }
-.mobile-switch.on .switch-knob { transform: translateX(14px); background: var(--on-accent); }
+.mobile-open { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .icon-btn.mobile-on { color: var(--accent); background: var(--accent-soft); }
 
 .mobile-lock { flex: 1; display: grid; place-items: center; padding: 24px; padding-bottom: 10vh; }
@@ -665,7 +662,6 @@ video.media-item { cursor: default; }
   background: var(--accent-soft); color: var(--accent);
 }
 .mobile-lock-pending { padding: 8px 12px; border: 1px dashed var(--border); border-radius: 8px; width: 100%; }
-.mobile-lock-card .primary { margin-top: 4px; }
 .mobile-gateway { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
 .mobile-gateway p { margin: 0; }
 /* The QR code stays dark-on-white in every theme so phone cameras read it. */

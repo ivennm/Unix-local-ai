@@ -116,7 +116,12 @@ export const mediaUrl = (p) =>
   remote ? `/__unix/media?path=${encodeURIComponent(p)}` : `unix-media://file/?path=${encodeURIComponent(p)}`
 export const openEngineLog = () => api?.openEngineLog()
 
-// Mobile mode gateway (electron/gateway.cjs): { state: off|starting|on|error, url, qr, device, error, link }.
+// The line for the graphics card on the PC (electron/gpuQueue.cjs; src/gpuQueue.js uses these).
+export const hasQueue = !!pc?.queue
+export const queueCall = (name, req, opts) => pc.queue(name, req, opts)
+export const onQueueUpdate = (cb) => pc.onQueue(cb)
+
+// Mobile mode gateway (electron/gateway.cjs): { state: off|starting|on|error, url, qr, devices, error, link }.
 export const getMobileStatus = () => (api ? api.mobileStatus() : Promise.resolve({ state: 'off' }))
 export const onMobileStatus = (cb) => (api ? api.onMobileStatus(cb) : () => {})
 export const retryMobile = () => api?.retryMobile()

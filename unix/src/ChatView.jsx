@@ -21,7 +21,7 @@ const FOLLOW_SLACK = 48
 export const MD_PLUGINS = { remark: [remarkGfm, remarkMath], rehype: [[rehypeKatex, { throwOnError: false, strict: 'ignore' }]] }
 
 // reactions: { theme, gifs } of the current theme, or null when in-chat GIFs are off.
-export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions, onPreview, onApprove, onUndo, inProject }) {
+export default function ChatView({ chat, generating, warming, waiting, followUps = [], onCancelFollowUp, mediaProgress, voice, reactions, onPreview, onApprove, onUndo, inProject }) {
   const bottomRef = useRef(null)
   const [reading, setReading] = useState({ key: null, state: 'idle' })
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
   useEffect(() => {
     followRef.current = true
   }, [chat.id, chat.messages.length])
-  useEffect(toBottom, [chat.id, chat.messages.length, last?.content, last?.thinking, last?.media?.length, last?.web, last?.fileSteps, last?.outputs, last?.changes, last?.approval])
+  useEffect(toBottom, [chat.id, chat.messages.length, last?.content, last?.thinking, last?.media?.length, last?.web, last?.fileSteps, last?.outputs, last?.changes, last?.approval, waiting, followUps.length])
 
   return (
     <div className="messages">
@@ -66,7 +66,12 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 <pre>{m.thinking}</pre>
               </details>
             )}
-            {m.role === 'assistant' && m.kind ? (
+            {m.role === 'assistant' && isLast && waiting && (
+              <div className="queue-line" role="status">
+                <span className="spinner" /> {waiting}
+              </div>
+            )}
+            {m.role === 'assistant' && isLast && waiting ? null : m.role === 'assistant' && m.kind ? (
               <MediaReply
                 m={m}
                 busy={generating && isLast}
@@ -85,8 +90,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                     <>
                       {warming && (
                         <div className="warming">
-                          <span className="spinner" /> The first message after opening Unix takes a bit longer while
-                          the model loads. Please wait…
+                          <span className="spinner" /> Loading the model. This can take up to a minute…
                         </div>
                       )}
                       <TypingMark />
@@ -129,6 +133,19 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
           </div>
         )
       })}
+      {/* Sent while this chat was still answering: they go out one after another. */}
+      {followUps.map((f, n) => (
+        <div key={f.key} className="msg user follow-up">
+          <MessageFiles files={f.files} onOpen={onPreview} />
+          {f.text && <div className="user-text">{f.text}</div>}
+          <div className="queue-line">
+            {n === 0 ? 'Queued: sent after this reply' : `Queued: number ${n + 1} after this reply`}
+            <button className="linkish" onClick={() => onCancelFollowUp(f.key)}>
+              Remove
+            </button>
+          </div>
+        </div>
+      ))}
       <div ref={bottomRef} />
     </div>
   )

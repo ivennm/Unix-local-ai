@@ -1,59 +1,26 @@
-// Mobile mode: this PC does the work for the owner's phone or MacBook Neo (over Tailscale).
-// While it's on, chat on the PC itself is paused, so the two never compete for the graphics card
-// or edit the same chats at once. The switch lives in the sidebar and in Settings; App.jsx owns the state.
-import { useEffect, useId, useState } from 'react'
+// Mobile mode: this PC does the work for the owner's phone or Mac (over Tailscale). It's always available while Unix is
+// open (electron/gateway.cjs). The button in the sidebar and in Settings opens the page with the address and QR code.
+// The PC and the devices can be used at the same time: they share one line for the graphics card (src/gpuQueue.js).
+import { useEffect, useState } from 'react'
 import { PhoneIcon } from './Icons.jsx'
 import { getMobileStatus, onMobileStatus, retryMobile } from './ollama.js'
 
-export const MOBILE_TIP =
-  'Turn this on when you want to use Unix on a mobile device, like your phone or a MacBook Neo. ' +
-  'This PC does the work for it. Chat on this PC is paused until you turn Mobile mode off.'
-
-// The on/off switch with its hover explanation.
-//   variant: 'row' (sidebar and Settings: label + switch) or 'icon' (collapsed sidebar).
-//   tip: where the explanation pops up: 'top' | 'right' | 'bottom'.
-//   className: extra classes for the row button (the sidebar adds nav-item so themes style it like its neighbours).
-export function MobileModeSwitch({ on, onChange, variant = 'row', tip = 'top', className = '' }) {
-  const tipId = useId()
-  return (
-    <span className={`tip-wrap tip-${tip}`}>
-      {variant === 'icon' ? (
-        <button
-          className={`icon-btn ${on ? 'mobile-on' : ''}`}
-          role="switch"
-          aria-checked={on}
-          aria-label="Mobile mode"
-          aria-describedby={tipId}
-          onClick={() => onChange(!on)}
-        >
-          <PhoneIcon />
-        </button>
-      ) : (
-        <button
-          className={`mobile-switch ${className} ${on ? 'on' : ''}`}
-          role="switch"
-          aria-checked={on}
-          aria-describedby={tipId}
-          onClick={() => onChange(!on)}
-        >
-          <PhoneIcon />
-          <span className="mobile-switch-label">Mobile mode</span>
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-knob" />
-          </span>
-        </button>
-      )}
-      <span className="tip" role="tooltip" id={tipId}>
-        {MOBILE_TIP}
-      </span>
-    </span>
+// variant: 'row' (sidebar and Settings) or 'icon' (collapsed sidebar).
+export function MobileModeButton({ active = false, onOpen, variant = 'row', className = '' }) {
+  const title = 'Use Unix on your phone or Mac while this PC does the work'
+  return variant === 'icon' ? (
+    <button className={`icon-btn ${active ? 'mobile-on' : ''}`} aria-label="Mobile mode" title={`Mobile mode: ${title}`} onClick={onOpen}>
+      <PhoneIcon />
+    </button>
+  ) : (
+    <button className={`${className} ${active ? 'active' : ''}`} title={title} onClick={onOpen}>
+      <PhoneIcon /> Mobile mode
+    </button>
   )
 }
 
-// Covers the chat area (home, chats, projects) while Mobile mode is on. Settings stays usable.
-// Shows what the gateway (electron/gateway.cjs) is doing: the address and QR code to open on the phone,
-// and which device is using the PC right now.
-export function MobileModeLock({ onTurnOff }) {
+// The address and QR code to open on the phone, and which devices are using the PC right now.
+export function MobileModePage() {
   const status = useMobileStatus()
   return (
     <div className="mobile-lock">
@@ -61,16 +28,13 @@ export function MobileModeLock({ onTurnOff }) {
         <span className="mobile-lock-icon" aria-hidden="true">
           <PhoneIcon width={30} height={30} />
         </span>
-        <h2>Mobile mode is on</h2>
+        <h2>Mobile mode</h2>
         <p>
-          This PC is doing the work for your phone or MacBook Neo. Chat here is paused so the two don't compete for
-          the graphics card.
+          Use Unix on your phone or Mac while this PC does the work. You can keep chatting here too: messages from all
+          your devices wait in one queue for the graphics card.
         </p>
         <GatewayInfo status={status} />
-        <button className="primary" onClick={onTurnOff}>
-          Turn off Mobile mode
-        </button>
-        <p className="dim small">Closing Unix stops it. It comes back on the next time you open Unix.</p>
+        <p className="dim small">It works whenever Unix is open on this PC. Closing Unix stops it.</p>
       </div>
     </div>
   )
@@ -81,7 +45,11 @@ function useMobileStatus() {
   useEffect(() => {
     let live = true
     const off = onMobileStatus((s) => live && setStatus(s))
-    getMobileStatus().then((s) => live && setStatus(s))
+    getMobileStatus().then((s) => {
+      if (!live) return
+      setStatus(s)
+      if (s.state === 'error') retryMobile() // it may work by now
+    })
     return () => {
       live = false
       off()
@@ -118,6 +86,7 @@ function GatewayInfo({ status }) {
       setTimeout(() => setCopied(false), 1500)
     })
   }
+  const devices = status.devices || []
   return (
     <div className="mobile-gateway">
       <img className="mobile-qr" src={status.qr} alt={`QR code for ${status.url}`} width={168} height={168} />
@@ -127,9 +96,9 @@ function GatewayInfo({ status }) {
         <span className="dim small">{copied ? 'Copied' : 'Copy'}</span>
       </button>
       <p className="dim small">
-        {status.device ? (
+        {devices.length ? (
           <>
-            In use by <strong>{status.device.name}</strong>
+            In use by <strong>{devices.map((d) => d.name).join(', ')}</strong>.
           </>
         ) : (
           'No device is using it right now.'

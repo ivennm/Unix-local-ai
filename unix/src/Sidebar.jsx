@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BrandMark, SideArt } from './ThemeArt.jsx'
-import { MobileModeSwitch } from './MobileMode.jsx'
+import { MobileModeButton } from './MobileMode.jsx'
 import { isRemote } from './storage.js'
 import {
   PlusIcon, SearchIcon, FolderIcon, GearIcon, SidebarIcon, ChevronIcon, TrashIcon, PencilIcon, LockIcon, UnlockIcon,
@@ -26,8 +26,8 @@ export default function Sidebar({
   onRename,
   onDelete,
   onFolder,
-  mobileMode,
-  onMobileMode,
+  marks = {}, // chats to highlight: id → 'done' | 'ask'
+  tickets = [], // the line for the graphics card (src/gpuQueue.js)
   gif,
 }) {
   const [recentsOpen, setRecentsOpen] = useState(true)
@@ -41,7 +41,7 @@ export default function Sidebar({
   if (collapsed) {
     return (
       <aside className="sidebar collapsed">
-        <button className="icon-btn" title="Open sidebar" onClick={onToggle}>
+        <button className={`icon-btn ${Object.keys(marks).length ? 'has-mark' : ''}`} title="Open sidebar" onClick={onToggle}>
           <SidebarIcon />
         </button>
         <button className="icon-btn" title="New chat" onClick={onNewChat}>
@@ -54,7 +54,7 @@ export default function Sidebar({
           <FolderIcon />
         </button>
         <div className="spacer" />
-        {!isRemote && <MobileModeSwitch variant="icon" tip="right" on={mobileMode} onChange={onMobileMode} />}
+        {!isRemote && <MobileModeButton variant="icon" active={view.name === 'mobile'} onOpen={() => onNav({ name: 'mobile' })} />}
         <button className="icon-btn" title="Settings" onClick={() => onNav({ name: 'settings' })}>
           <GearIcon />
         </button>
@@ -186,7 +186,7 @@ export default function Sidebar({
   const chatRow = (c) => (
     <div
       key={c.id}
-      className={`recent ${view.name === 'chat' && view.id === c.id ? 'active' : ''}`}
+      className={`recent ${view.name === 'chat' && view.id === c.id ? 'active' : ''} ${marks[c.id] ? `marked ${marks[c.id]}` : ''}`}
       onClick={() => editing !== c.id && onNav({ name: 'chat', id: c.id })}
       onContextMenu={(e) => openMenu(e, chatMenu(c))}
       {...(editing !== c.id ? longPress(() => chatMenu(c)) : {})}
@@ -214,6 +214,7 @@ export default function Sidebar({
       ) : (
         <span className="recent-title">{c.title}</span>
       )}
+      {editing !== c.id && <ChatMark mark={marks[c.id]} ticket={tickets.find((t) => t.chatId === c.id)} />}
       {editing !== c.id && (
         <span className="recent-actions">
           <button className="mini" title="More: rename, move to a folder, delete" onClick={(e) => openMenu(e, chatMenu(c))}>
@@ -237,7 +238,7 @@ export default function Sidebar({
       </div>
 
       <nav className="side-nav">
-        <button className={`nav-item ${view.name === 'home' && !mobileMode ? 'active' : ''}`} onClick={onNewChat}>
+        <button className={`nav-item ${view.name === 'home' ? 'active' : ''}`} onClick={onNewChat}>
           <PlusIcon /> New chat
         </button>
         <button className="nav-item" onClick={onSearch}>
@@ -336,7 +337,7 @@ export default function Sidebar({
       <SideArt />
       {gif}
 
-      {!isRemote && <MobileModeSwitch className="nav-item" on={mobileMode} onChange={onMobileMode} />}
+      {!isRemote && <MobileModeButton className="nav-item" active={view.name === 'mobile'} onOpen={() => onNav({ name: 'mobile' })} />}
 
       <button
         className={`nav-item settings ${view.name === 'settings' ? 'active' : ''}`}
@@ -348,6 +349,15 @@ export default function Sidebar({
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </aside>
   )
+}
+
+// Right of a chat's title: its number in the queue, that it's being answered, or that it's done.
+function ChatMark({ mark, ticket }) {
+  if (mark === 'ask') return <span className="chat-mark ask" title="It needs your answer to go on">?</span>
+  if (ticket && ticket.place === 0) return <span className="spinner chat-busy" title={`Being answered (${ticket.device})`} />
+  if (ticket) return <span className="chat-mark" title={`In the queue (${ticket.device})`}>{ticket.place ?? '…'}</span>
+  if (mark === 'done') return <span className="chat-dot" role="img" aria-label="New reply" title="New reply" />
+  return null
 }
 
 // A small menu at the pointer; closes on a click elsewhere, Escape, scrolling or resizing.

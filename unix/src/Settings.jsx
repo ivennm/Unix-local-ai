@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { isDesktop, isRemote, getSettings, pickFolder, setChatsDir, setImagesDir, setFilesDir, openFolder } from './storage.js'
 import { FolderIcon } from './Icons.jsx'
 import { remote } from './remote.js'
-import { MobileModeSwitch } from './MobileMode.jsx'
+import { MobileModeButton } from './MobileMode.jsx'
 import { STATE_LABELS, capacity, fits } from './modelState.js'
 import {
   modelsInfo,
@@ -48,7 +48,6 @@ export default function Settings({
   onAppSettings,
   onModelsChanged,
   focus, // feature id or 'models': scroll there (from the picker's "Get it")
-  mobileMode,
   onMobileMode,
   webStatus, // web search (Settings → Internet), PC only
 }) {
@@ -117,10 +116,10 @@ export default function Settings({
       {!isRemote && (
         <section className="card settings-section">
           <h3>Mobile mode</h3>
-          <MobileModeSwitch on={mobileMode} onChange={onMobileMode} tip="top" />
+          <MobileModeButton className="ghost mobile-open" onOpen={onMobileMode} />
           <p className="dim small">
-            Use Unix from your phone or MacBook Neo while this PC does the work. Chat on this PC is paused while
-            Mobile mode is on. It stays on when you restart Unix; closing Unix stops it.
+            Use Unix from your phone or Mac while this PC does the work. It works whenever Unix is open on this PC. All
+            your devices share one queue for the graphics card.
           </p>
         </section>
       )}
@@ -250,7 +249,7 @@ function VoiceSettings({ prefs, onPrefs, ttsReady, sttReady }) {
 
 // "Check for updates": only runs when clicked. An update replaces the whole app (interface and engine
 // management); downloaded engines, models, chats and settings are kept. On a phone in Mobile mode it updates Unix
-// on the PC: Mobile mode is saved as on, so it comes back after the restart at the same address, and this page
+// on the PC: Mobile mode comes back after the restart at the same address, and this page
 // waits for it and reloads (RestartWatch).
 function UpdateBox() {
   const api = window.unixAPI || remote
@@ -322,7 +321,7 @@ function UpdateBox() {
       {s.state === 'ready' && (
         <div className="dim small">
           {isRemote
-            ? 'Unix on the PC will close, install the update and open again, with Mobile mode still on. This page waits and reconnects by itself, usually within a minute or two. Your models, chats and settings are kept.'
+            ? 'Unix on the PC will close, install the update and open again. This page waits and reconnects by itself, usually within a minute or two. Your models, chats and settings are kept.'
             : 'Unix will close, install the update and open again. Your models, chats and settings are kept.'}
         </div>
       )}

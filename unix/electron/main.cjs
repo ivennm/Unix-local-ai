@@ -20,6 +20,7 @@ const { createBackups } = require('./backups.cjs')
 const { createChatFiles, LOCKED_DIR } = require('./chatFiles.cjs')
 const { createWorkspaces } = require('./workspace.cjs')
 const { createLocalModels } = require('./localModels.cjs')
+const { createGpuQueue } = require('./gpuQueue.cjs')
 const CATALOG = require('./catalog.json')
 
 // Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
@@ -65,7 +66,22 @@ function share(name, fn) {
   remoteCalls[name] = fn
 }
 // Live updates the phone needs: image/video progress, the image engine's state and web search's state.
-const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status', 'web:status', 'workspace:output', 'update:status'])
+const REMOTE_EVENTS = new Set(['media:progress', 'comfy:status', 'web:status', 'workspace:output', 'update:status', 'queue:update'])
+
+// Whose turn it is on the graphics card, for this window and every device (electron/gpuQueue.cjs). The gateway adds
+// the device's name to a phone's calls; calls from this window are the PC's.
+const gpuQueue = createGpuQueue({ onChange: (s) => send('queue:update', s) })
+const QUEUE_CALLS = ['join', 'start', 'beat', 'leave', 'bye', 'snapshot']
+for (const name of QUEUE_CALLS) {
+  ipcMain.handle(`queue:${name}`, (_e, req) => gpuQueue[name]({ ...req, device: 'the PC', local: true }))
+  remoteCalls[`queue:${name}`] = (req, device) => gpuQueue[name]({ ...req, device, local: false })
+}
+// A chat, the projects or the folders were changed on one device: the others read them again. by: who did it.
+// Only the id is sent, never what's in the chat.
+function chatsChanged(change, by) {
+  if (by !== 'pc' && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('chats:changed', { ...change, by })
+  gateway.broadcast('chats:changed', { ...change, by })
+}
 
 // Mobile mode: serves the interface and chat to the owner's phone/Mac over Tailscale (electron/gateway.cjs).
 // Keep the PC from sleeping while Mobile mode serves a phone. The screen may still turn off.
@@ -85,6 +101,7 @@ const gateway = createGateway({
     send('mobile:status', s)
   },
   store: () => chatStore,
+  onStoreChange: chatsChanged,
   calls: remoteCalls,
   mediaAllowed: (p) => inMediaRoot(p) || inThemeGifs(p) || attachments.inFiles(p) || workspaces.inAny(p), // generated files, theme GIFs, attachments, working folders
 })
@@ -423,8 +440,7 @@ ipcMain.handle('setup:info', async () => ({
 
 ipcMain.handle('models:onDisk', (_e, dir) => listModelsOnDisk(String(dir)))
 
-// mobileMode: this PC serves Unix to the owner's phone/Mac (chat on the PC itself is paused while on).
-const SETUP_KEYS = ['modelsDir', 'features', 'setupStage', 'setupDone', 'mobileMode']
+const SETUP_KEYS = ['modelsDir', 'features', 'setupStage', 'setupDone']
 ipcMain.handle('settings:update', async (_e, patch) => {
   const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => SETUP_KEYS.includes(k)))
   const dirChanged = 'modelsDir' in clean && clean.modelsDir !== settings.modelsDir
@@ -432,7 +448,7 @@ ipcMain.handle('settings:update', async (_e, patch) => {
   Object.assign(settings, clean)
   await writeJson(SETTINGS_FILE, settings)
   await writeUninstallHint()
-  if ('mobileMode' in clean) gateway.setEnabled(!!clean.mobileMode) // status arrives as 'mobile:status'
+  if (clean.setupDone) startMobile() // status arrives as 'mobile:status'
   // Ollama reads OLLAMA_MODELS at startup, so a new folder needs a restart.
   const running = ['ready', 'starting'].includes(engine.getStatus().state)
   if (dirChanged && running) await engine.restart()
@@ -1029,6 +1045,7 @@ ipcMain.handle('folder:open', (_e, dir) => shell.openPath(dir))
 // Mac in Mobile mode through the gateway (electron/gateway.cjs), so every device sees the same chats.
 const chatStore = {
   listChats: () => chatFiles.list(),
+  getChat: (id) => chatFiles.get(id),
   saveChat: (chat) => chatFiles.save(chat),
   // A copy goes to Backup chats first (electron/backups.cjs), with its attached files; then the chat and the
   // copies Unix kept of its files are deleted. If the backup can't be made, nothing is deleted.
@@ -1050,16 +1067,26 @@ const chatStore = {
   },
 }
 ipcMain.handle('chats:list', () => chatStore.listChats())
-ipcMain.handle('chats:save', (_e, chat) => chatStore.saveChat(chat))
-ipcMain.handle('chats:delete', (_e, id) => chatStore.deleteChat(id))
+ipcMain.handle('chats:get', (_e, id) => chatStore.getChat(id))
+const andTell = (change, fn) => async (_e, arg) => {
+  await fn(arg)
+  chatsChanged(change(arg), 'pc')
+}
+ipcMain.handle('chats:save', andTell((chat) => ({ kind: 'chat', id: chat.id }), (chat) => chatStore.saveChat(chat)))
+ipcMain.handle('chats:delete', andTell((id) => ({ kind: 'chat', id }), (id) => chatStore.deleteChat(id)))
 ipcMain.handle('projects:list', () => chatStore.listProjects())
-ipcMain.handle('projects:save', (_e, projects) => chatStore.saveProjects(projects))
+ipcMain.handle('projects:save', andTell(() => ({ kind: 'projects' }), (projects) => chatStore.saveProjects(projects)))
 ipcMain.handle('folders:list', () => chatStore.listFolders())
-ipcMain.handle('folders:save', (_e, folders) => chatStore.saveFolders(folders))
+ipcMain.handle('folders:save', andTell(() => ({ kind: 'folders' }), (folders) => chatStore.saveFolders(folders)))
 const backups = createBackups({ getChatsDir: () => settings.chatsDir, inFilesFolder: (p) => attachments.inFiles(p) })
 ipcMain.handle('backups:list', async () => ({ dir: backups.dir(), backups: await backups.list() }))
 ipcMain.handle('backups:delete', (_e, ids) => backups.remove(ids))
 ipcMain.handle('backups:restore', (_e, id) => backups.restore(id, chatFiles))
+
+// Phones and Macs can use Unix whenever it's open (once setup is done). Without Tailscale nothing is served.
+function startMobile() {
+  if (!DEV_NOT_WINDOWS) gateway.setEnabled(true)
+}
 
 function createWindow() {
   const win = (mainWindow = new BrowserWindow({
@@ -1078,6 +1105,8 @@ function createWindow() {
       additionalArguments: [`--unix-ollama-url=${OLLAMA_URL}`],
     },
   }))
+  // A reloaded window forgets its replies, so its places in the line go too.
+  win.webContents.on('did-navigate', () => gpuQueue.dropLocal())
   // Links in chat replies open in the normal browser, not inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
@@ -1116,7 +1145,7 @@ app.whenReady().then(async () => {
   // (after downloading Ollama and choosing the models folder).
   if (settings.setupDone) engine.start()
   if (settings.webSearch && searxLib.searchRuntimeStatus(userData).installed) searx.start()
-  if (settings.mobileMode) gateway.setEnabled(true)
+  if (settings.setupDone) startMobile()
   else gateway.cleanupStale()
 })
 

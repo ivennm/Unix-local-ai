@@ -43,6 +43,9 @@ import { featureStates, modelSettings } from './modelState.js'
 import { speak } from './speech.js'
 import {
   loadChats,
+  loadChat,
+  onChatsChanged,
+  CLIENT,
   saveChat,
   deleteChat,
   loadProjects,
@@ -66,7 +69,8 @@ import { ProjectsPage, ProjectPage } from './Projects.jsx'
 import Settings from './Settings.jsx'
 import { FolderIcon, SidebarIcon } from './Icons.jsx'
 import { useNarrow, useVisibleViewport, PullToRefresh } from './PhoneLayout.jsx'
-import { MobileModeLock } from './MobileMode.jsx'
+import { MobileModePage } from './MobileMode.jsx'
+import { acquire, queueState, useGpuQueue, placeText } from './gpuQueue.js'
 
 const DEFAULT_CTX = 8192
 const load = (k, d) => {
@@ -77,6 +81,13 @@ const load = (k, d) => {
   }
 }
 const remember = (k, v) => localStorage.setItem(k, JSON.stringify(v))
+
+// A chat whose reply is being made here, with what another device changed about it (never its messages).
+const withOutside = (here, there) => {
+  if (!there) return here
+  const { title, folderId, web, allowedCommands } = there
+  return { ...here, title, folderId, web, allowedCommands }
+}
 
 function greeting() {
   const h = new Date().getHours()
@@ -106,17 +117,44 @@ export default function App() {
   // Remembered, so a folder picked but not used yet is still there after a restart.
   const [draftChatId, setDraftChatId] = useState(() => load('unix.draftChat', null) || newId())
   useEffect(() => remember('unix.draftChat', draftChatId), [draftChatId])
-  const [status, setStatus] = useState('idle') // idle | loading | generating
+  // Replies being made or waiting in line, one per chat: chatId → { state: 'waiting' | 'running', ticket, controller,
+  // warming, mediaJob, approve }. The ref is always current; the state redraws the page.
+  const [jobs, setJobs] = useState({})
+  const jobsRef = useRef(jobs)
+  function patchJob(id, patch) {
+    const { [id]: job, ...rest } = jobsRef.current
+    jobsRef.current = patch ? { ...rest, [id]: { ...job, ...patch } } : rest
+    setJobs(jobsRef.current)
+  }
+  const queue = useGpuQueue()
+  // Messages sent in a chat that is still answering: they go out one by one when it's done. chatId → [{ key, text, files, pick }]
+  const [followUps, setFollowUps] = useState({})
+  const followUpsRef = useRef(followUps)
+  function putFollowUps(id, list) {
+    const { [id]: _, ...rest } = followUpsRef.current
+    followUpsRef.current = list.length ? { ...rest, [id]: list } : rest
+    setFollowUps(followUpsRef.current)
+  }
+  // Chats to highlight in the sidebar: 'done' (a reply finished while another page was open) or 'ask' (it needs an answer).
+  const [marks, setMarks] = useState({})
+  const mark = (id, m) =>
+    setMarks((ms) => {
+      if (m) return { ...ms, [id]: m }
+      const { [id]: _, ...rest } = ms
+      return id in ms ? rest : ms
+    })
+  // A short message at the bottom of the page.
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef(null)
+  const showToast = (text) => {
+    setToast(text)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(''), 4500)
+  }
   const [loadingInfo, setLoadingInfo] = useState(null) // { title, detail } while a model loads (full-window overlay)
-  const [genChatId, setGenChatId] = useState(null)
-  // The first reply after the app opens also loads the model into VRAM, so it's slower: say so until text arrives.
-  const firstReplyRef = useRef(true)
-  const [warming, setWarming] = useState(false)
   const [error, setError] = useState('')
   // The preview panel (src/FilePreview.jsx): the file shown beside the chat, or null.
   const [preview, setPreview] = useState(null)
-  // A question for the user while a reply works in the working folder (run this command? delete this file?).
-  const approvalRef = useRef(null) // { resolve }
   const [gpu, setGpu] = useState(null)
   const [engine, setEngine] = useState({ state: 'starting' })
   const [searchOpen, setSearchOpen] = useState(false)
@@ -129,36 +167,8 @@ export default function App() {
   const [mediaOpts, setMediaOpts] = useState(() =>
     load('unix.mediaOpts', { image: { aspect: 'square' }, video: { aspect: 'wide', seconds: 3 } })
   )
-  const mediaJobRef = useRef(null)
   // Voice settings (Settings → Voice): Kokoro speaker id, speed, read replies automatically.
   const [voicePrefs, setVoicePrefs] = useState(() => load('unix.voice', { sid: 3, speed: 1, autoRead: false }))
-  // Mobile mode (src/MobileMode.jsx). Desktop: saved in the app's settings.json so it's back on after a
-  // restart (and the main process can serve phones). Browser preview: localStorage.
-  const [browserMobile, setBrowserMobile] = useState(() => load('unix.mobileMode', false))
-  // The phone's own copy (isRemote) is never locked: it's the device Mobile mode serves.
-  const mobileMode = isRemote ? false : isDesktop ? !!appSettings?.mobileMode : browserMobile
-  // Mobile mode on: New chat, Search and opening a chat show a short notice instead (the lock card stays).
-  const mobileRef = useRef(mobileMode)
-  mobileRef.current = mobileMode
-  const [mobileNotice, setMobileNotice] = useState(false)
-  const noticeTimer = useRef(null)
-  const showMobileNotice = () => {
-    setMobileNotice(true)
-    clearTimeout(noticeTimer.current)
-    noticeTimer.current = setTimeout(() => setMobileNotice(false), 2800)
-  }
-  const unlessMobile =
-    (fn) =>
-    (...args) =>
-      mobileRef.current
-        ? // From Settings, go back to the Mobile mode screen (it has the QR code); elsewhere just say why nothing opens.
-          view.name === 'settings'
-          ? setView({ name: 'home' })
-          : showMobileNotice()
-        : fn(...args)
-  useEffect(() => {
-    if (!mobileMode) setMobileNotice(false)
-  }, [mobileMode])
   // Web search (the globe): on/off is saved with each chat; a new chat starts the way the last one was set.
   // webStatus comes from the PC: { enabled, installed, engine, engines, install } (null outside the app).
   const [webStatus, setWebStatus] = useState(null)
@@ -169,7 +179,6 @@ export default function App() {
     return onWebStatus(setWebStatus)
   }, [])
   const webReady = !!(webStatus?.enabled && webStatus?.installed)
-  const abortRef = useRef(null)
   const chatsRef = useRef(chats)
   chatsRef.current = chats
   const viewRef = useRef(null)
@@ -239,7 +248,11 @@ export default function App() {
 
   const reloadChats = useCallback(async () => {
     const list = await loadChats()
-    setChats(Object.fromEntries(list.map((c) => [c.id, c])))
+    setChats((cs) => {
+      const next = Object.fromEntries(list.map((c) => [c.id, c]))
+      for (const id of Object.keys(jobsRef.current)) if (cs[id]) next[id] = withOutside(cs[id], next[id])
+      return next
+    })
   }, [])
 
   useEffect(() => {
@@ -248,14 +261,35 @@ export default function App() {
     loadFolders().then(setFolders).catch(() => {})
   }, [reloadChats])
 
-  // Phone or Mac (chats live on the PC): pick up chats made on another device whenever this tab comes back
-  // into view. Not while a reply is streaming in, which would be overwritten by the copy on the PC.
-  const statusRef = useRef(status)
-  statusRef.current = status
+  // The PC and every device can be used at once: follow what the others change.
+  useEffect(
+    () =>
+      onChatsChanged(async ({ kind, id }) => {
+        try {
+          if (kind === 'projects') return setProjects(await loadProjects())
+          if (kind === 'folders') return setFolders(await loadFolders())
+          const c = await loadChat(id)
+          if (!c) jobsRef.current[id]?.controller.abort() // deleted there
+          setChats((cs) => {
+            if (!c) {
+              const { [id]: _, ...rest } = cs
+              return rest
+            }
+            const here = cs[id]
+            if (here && jobsRef.current[id]) return { ...cs, [id]: withOutside(here, c) }
+            return here && here.updatedAt > c.updatedAt ? cs : { ...cs, [id]: c }
+          })
+        } catch {}
+      }),
+    []
+  )
+
+  // Phone or Mac (chats live on the PC): a tab in the background may have missed changes, so read everything again
+  // when it comes back into view. A chat whose reply is being made here keeps its messages (reloadChats).
   useEffect(() => {
     if (!isRemote) return
     const onShow = () => {
-      if (document.visibilityState !== 'visible' || statusRef.current !== 'idle') return
+      if (document.visibilityState !== 'visible') return
       reloadChats().catch(() => {})
       loadProjects().then(setProjects).catch(() => {})
       loadFolders().then(setFolders).catch(() => {})
@@ -295,7 +329,7 @@ export default function App() {
     getComfyStatus().then(setComfyStatus)
     const offStatus = onComfyStatus(setComfyStatus)
     const offProgress = onMediaProgress((p) => {
-      if (p.jobId === mediaJobRef.current) setMediaProgress(p)
+      if (Object.values(jobsRef.current).some((j) => j.mediaJob === p.jobId)) setMediaProgress(p)
     })
     return () => {
       offStatus()
@@ -311,7 +345,6 @@ export default function App() {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (mobileRef.current) return showMobileNotice()
         setSearchOpen((o) => !o)
       }
     }
@@ -373,6 +406,7 @@ export default function App() {
   }, [engineReady, doneKey, refreshModels])
 
   // GPU residency of the active model.
+  const busyCount = Object.keys(jobs).length
   useEffect(() => {
     if (!engineReady) {
       setGpu(null)
@@ -386,12 +420,12 @@ export default function App() {
     poll()
     const t = setInterval(poll, 3000)
     return () => clearInterval(t)
-  }, [model, status, engineReady])
+  }, [model, busyCount, engineReady])
 
   // On switch: free VRAM held by other models, then load the new one (only one big model fits in 16 GB).
   //   nextFeature: the feature it was picked for (null for "Other installed models").
   async function switchModel(next, nextFeature = null) {
-    if (status !== 'idle') return
+    if (loadingInfo) return
     // Same model, other feature (e.g. Coding → General chat on Gemma 4): already loaded, only the
     // instructions change.
     if (next === model) return setFeatureId(nextFeature ?? activeFeature)
@@ -401,7 +435,10 @@ export default function App() {
     if (!installedNames.has(next)) return
     const nextInfo = modelSettings(next, states, nextFeature)
     const nextIsMedia = nextInfo?.feature?.runtime === 'comfyui'
-    setStatus('loading')
+    // Someone is using the graphics card (another chat or device): only pick the model. It loads when it's this
+    // chat's turn.
+    const release = await acquire({ kind: 'load', ifFree: true }).catch(() => null)
+    if (!release) return
     setLoadingInfo(
       nextIsMedia
         ? { title: 'Freeing graphics memory…', detail: `Getting ready for ${nextInfo.feature.label.toLowerCase()}.` }
@@ -412,22 +449,23 @@ export default function App() {
     )
     try {
       // Image/video: just free the GPU from chat models; ComfyUI loads its model when generating.
-      if (nextIsMedia) {
-        const loaded = await listLoaded().catch(() => [])
-        await Promise.all(loaded.map((m) => unloadModel(m.name)))
-        return
-      }
-      await freeMedia() // ComfyUI keeps its model in VRAM otherwise
-      const loaded = await listLoaded()
-      await Promise.all(loaded.filter((m) => m.name !== next).map((m) => unloadModel(m.name)))
+      await makeRoom(nextIsMedia ? null : next)
+      if (nextIsMedia) return
       const s = modelSettings(next, states, nextFeature)
       await preloadModel(next, s?.num_ctx ?? DEFAULT_CTX)
     } catch (e) {
       setError(String(e.message || e))
     } finally {
-      setStatus('idle')
       setLoadingInfo(null)
+      release()
     }
+  }
+  // Only one big model fits on the card: unload what isn't `keep`, and ComfyUI's model when a chat model comes next.
+  async function makeRoom(keep) {
+    if (keep) await freeMedia()
+    const loaded = await listLoaded().catch(() => [])
+    await Promise.all(loaded.filter((m) => m.name !== keep).map((m) => unloadModel(m.name)))
+    return loaded.some((m) => m.name === keep)
   }
 
   function touchProject(id) {
@@ -450,8 +488,13 @@ export default function App() {
 
   // Send a message: continue the open chat, or start a new one (optionally inside a project).
   // files: attachments already stored on the PC by the composer ([{ name, path, kind, size }]).
-  function send(text, projectForNew = null, files = []) {
-    if (status !== 'idle' || mobileMode) return false
+  // again: { chatId, pick } of a message that waited for the reply before it.
+  // What's picked in the menu now: a message keeps it while it waits, whatever is picked later.
+  const currentPick = () => ({ model, slot, activeFeature, isMedia, mediaOpts })
+  function send(text, projectForNew = null, files = [], again = null) {
+    if (loadingInfo && !again) return false
+    const pick = again?.pick || currentPick()
+    const { model, slot, isMedia } = pick
     if (!engineReady) {
       setError('The AI engine is not running yet.')
       return false
@@ -465,12 +508,26 @@ export default function App() {
       return false
     }
     setError('')
+    const openId = again ? again.chatId : view.name === 'chat' ? view.id : null
+    const existing = openId ? chatsRef.current[openId] : null
+    if (existing) {
+      const other = queueState().tickets.find((t) => t.chatId === existing.id && t.client !== CLIENT)
+      if (other) {
+        setError(`This chat is being answered on ${other.device}. Wait until that reply is done, or start a new chat.`)
+        return false
+      }
+      // Still answering here: this message goes out when that reply is done.
+      if (jobsRef.current[existing.id]) {
+        putFollowUps(existing.id, [...(followUpsRef.current[existing.id] || []), { key: newId(), text, files, pick }])
+        showToast('Message queued. It’s sent when this chat’s reply is done.')
+        return true
+      }
+    }
     if (isMedia) {
-      sendMedia(text, projectForNew)
+      sendMedia(text, projectForNew, existing, pick)
       return true
     }
     const now = Date.now()
-    const existing = view.name === 'chat' ? chatsRef.current[view.id] : null
     const base = existing || {
       id: takeChatId(projectForNew),
       title: titleFrom(text || files[0]?.name || 'Files'),
@@ -486,17 +543,53 @@ export default function App() {
       messages: [...history, { role: 'assistant', content: '', thinking: '', model }],
     }
     setChats((cs) => ({ ...cs, [chat.id]: chat }))
+    const controller = new AbortController()
+    patchJob(chat.id, { state: 'waiting', controller })
     saveChat(chat)
     touchProject(chat.projectId)
-    setView({ name: 'chat', id: chat.id })
-    generate(chat, history)
+    if (!again) setView({ name: 'chat', id: chat.id })
+    generate(chat, history, pick, controller)
     return true
   }
 
-  async function generate(chat, history) {
+  const sendRef = useRef(send)
+  sendRef.current = send
+
+  // Wait in line for the graphics card; says so if others go first. Resolves to the function that ends the turn.
+  async function myTurn(id, kind, signal) {
+    const release = await acquire({
+      chatId: id,
+      kind,
+      signal,
+      onWait: (ticketId) => {
+        patchJob(id, { ticket: ticketId })
+        const s = queueState()
+        showToast(`Message queued. ${placeText(s, s.tickets.find((t) => t.id === ticketId))}`)
+      },
+    })
+    patchJob(id, { state: 'running' })
+    return release
+  }
+  // A reply is done (or was stopped): highlight its chat if another page is open, then send what waited behind it.
+  function jobDone(id, { stopped = false } = {}) {
+    patchJob(id, null)
+    const open = viewRef.current?.name === 'chat' && viewRef.current.id === id
+    mark(id, !open && !stopped && chatsRef.current[id] ? 'done' : null)
+    const [next, ...rest] = followUpsRef.current[id] || []
+    if (!next) return
+    // After this reply is on the page: the next message is added below it.
+    setTimeout(() => {
+      putFollowUps(id, rest)
+      if (!chatsRef.current[id]) return
+      // Couldn't go out (the page says why): keep it, so it isn't lost.
+      if (sendRef.current(next.text, null, next.files, { chatId: id, pick: next.pick }) === false) putFollowUps(id, [next, ...rest])
+    }, 50)
+  }
+  const stopJob = (id) => jobsRef.current[id]?.controller.abort()
+
+  async function generate(chat, history, pick, controller) {
     const id = chat.id
-    setStatus('generating')
-    setGenChatId(id)
+    const { model, slot, activeFeature } = pick
     const project = projects.find((p) => p.id === chat.projectId)
     const num_ctx = slot?.num_ctx ?? DEFAULT_CTX
     // The globe: search the web for this reply. Models marked tools:false in the catalog can't call tools: web
@@ -510,16 +603,13 @@ export default function App() {
     const wsDir = toolsOn ? (await workspace('get', wsId).catch(() => null))?.dir || null : null
 
     let reply = { role: 'assistant', content: '', thinking: '', model }
-    setWarming(firstReplyRef.current)
-    firstReplyRef.current = false
     const put = () =>
       setChats((cs) => (cs[id] ? { ...cs, [id]: { ...cs[id], messages: [...history, reply] } } : cs))
 
-    const controller = new AbortController()
     const signal = controller.signal
-    abortRef.current = controller
+    let release = null
     const onUpdate = (patch) => {
-      setWarming(false)
+      if (jobsRef.current[id]?.warming) patchJob(id, { warming: false })
       reply = { ...reply, ...patch }
       put()
     }
@@ -538,15 +628,21 @@ export default function App() {
     const ask = (q) =>
       new Promise((resolve) => {
         const finish = (answer) => {
-          approvalRef.current = null
+          if (jobsRef.current[id]) patchJob(id, { approve: null })
+          mark(id, null)
           signal.removeEventListener('abort', onAbort)
           onUpdate({ approval: null })
           resolve(answer)
         }
         const onAbort = () => finish('no')
         signal.addEventListener('abort', onAbort, { once: true })
-        approvalRef.current = { resolve: finish }
+        patchJob(id, { approve: finish })
         onUpdate({ approval: q })
+        // The reply holds its turn until it's answered, so say so when another page is open.
+        if (!(viewRef.current?.name === 'chat' && viewRef.current.id === id)) {
+          mark(id, 'ask')
+          showToast('A chat needs your answer before it can go on.')
+        }
       })
     // What the model read in attached files this reply (shown above the reply, like web searches).
     let fileSteps = []
@@ -561,6 +657,9 @@ export default function App() {
       return i
     }
     try {
+      release = await myTurn(id, 'chat', signal)
+      if (!(await makeRoom(model))) patchJob(id, { warming: true }) // the model has to load first
+      if (signal.aborted) throw new DOMException('Stopped.', 'AbortError')
       // Image/video prompts and results aren't part of the conversation the text model sees. Earlier replies keep
       // the addresses of the pages they used, not the page text. Attachments: what fits goes in with the messages
       // (text and images), the rest through the file tools (src/attachments.js).
@@ -658,21 +757,21 @@ export default function App() {
       if (e.name === 'AbortError') reply = { ...reply, stopped: true }
       else setError(String(e.message || e))
     } finally {
-      abortRef.current = null
-      approvalRef.current = null
       if (reply.approval) reply = { ...reply, approval: null }
-      setWarming(false)
-      put()
       const latest = chatsRef.current[id]
-      if (latest) saveChat({ ...latest, messages: [...history, reply], updatedAt: Date.now() })
-      setStatus('idle')
-      setGenChatId(null)
+      if (latest) {
+        const done = { ...latest, messages: [...history, reply], updatedAt: Date.now() }
+        setChats((cs) => (cs[id] ? { ...cs, [id]: { ...cs[id], messages: done.messages, updatedAt: done.updatedAt } } : cs))
+        chatsRef.current = { ...chatsRef.current, [id]: done } // the next queued message builds on it
+        saveChat(done)
+      }
+      jobDone(id, { stopped: !!reply.stopped })
     }
     // A finished file opens in the preview by itself, if its chat is still the one on screen.
     if (outputs.length && viewRef.current?.name === 'chat' && viewRef.current.id === id) setPreview(outputs[outputs.length - 1])
-    if (!reply.stopped && reply.content) {
-      addReaction(id, history, reply, slot?.num_ctx ?? DEFAULT_CTX).catch(() => {})
-    }
+    // Picking a reaction GIF may ask the model too, so the turn ends after it.
+    if (!reply.stopped && reply.content) await addReaction(id, history, reply, slot?.num_ctx ?? DEFAULT_CTX).catch(() => {})
+    release?.()
   }
 
   // Maybe put a reaction GIF under a finished reply (rules in src/themeGifs.js). The reply text is untouched.
@@ -702,39 +801,49 @@ export default function App() {
   }
 
   // Image/video: one generation per message. The reply holds the saved files (or an error).
-  async function sendMedia(text, projectForNew) {
+  async function sendMedia(text, projectForNew, existing, { model, slot, mediaOpts }) {
     const kind = slot.feature.id // 'image' | 'video'
     const opts = mediaOpts[kind] || {}
     const now = Date.now()
-    const existing = view.name === 'chat' ? chatsRef.current[view.id] : null
     const base = existing || { id: takeChatId(projectForNew), title: titleFrom(text), projectId: projectForNew, createdAt: now, messages: [] }
     const history = [...base.messages, { role: 'user', content: text, media: true }]
     let reply = { role: 'assistant', content: '', model, modelName: slot.name, kind, prompt: text, ...opts }
     const id = base.id
-    const put = () => setChats((cs) => ({ ...cs, [id]: { ...(cs[id] || base), updatedAt: Date.now(), messages: [...history, reply] } }))
-    put()
+    const put = (first) => setChats((cs) => (cs[id] || first ? { ...cs, [id]: { ...(cs[id] || base), updatedAt: Date.now(), messages: [...history, reply] } } : cs))
+    const controller = new AbortController()
+    patchJob(id, { state: 'waiting', controller })
+    put(true)
     saveChat({ ...base, updatedAt: now, messages: [...history, reply] })
     touchProject(base.projectId)
-    setView({ name: 'chat', id })
+    if (!(viewRef.current?.name === 'chat' && viewRef.current.id === id) && !existing) setView({ name: 'chat', id })
 
     const jobId = newId()
-    mediaJobRef.current = jobId
-    setMediaProgress({ jobId, stage: comfyStatus.state === 'ready' ? 'queued' : 'starting' })
-    setStatus('generating')
-    setGenChatId(id)
+    let release = null
+    const onStop = () => stopMedia()
     try {
+      release = await myTurn(id, kind, controller.signal)
+      controller.signal.addEventListener('abort', onStop, { once: true })
+      patchJob(id, { mediaJob: jobId })
+      setMediaProgress({ jobId, stage: comfyStatus.state === 'ready' ? 'queued' : 'starting' })
       const r = await generateMedia({ jobId, modelId: slot.id, prompt: text, ...opts })
       if (r.ok) reply = { ...reply, media: r.files, seed: r.seed, took: r.took }
       else if (r.error === 'Stopped.') reply = { ...reply, stopped: true }
       else reply = { ...reply, error: r.error }
+    } catch (e) {
+      if (e.name === 'AbortError') reply = { ...reply, stopped: true }
+      else reply = { ...reply, error: String(e.message || e) }
     } finally {
+      controller.signal.removeEventListener('abort', onStop)
       put()
-      const latest = chatsRef.current[id] || base
-      saveChat({ ...latest, messages: [...history, reply], updatedAt: Date.now() })
-      mediaJobRef.current = null
+      const latest = chatsRef.current[id]
+      if (latest) {
+        const done = { ...latest, messages: [...history, reply], updatedAt: Date.now() }
+        chatsRef.current = { ...chatsRef.current, [id]: done }
+        saveChat(done)
+      }
       setMediaProgress(null)
-      setStatus('idle')
-      setGenChatId(null)
+      release?.()
+      jobDone(id, { stopped: !!reply.stopped })
     }
   }
 
@@ -748,7 +857,9 @@ export default function App() {
   }
 
   function removeChat(id) {
-    if (genChatId === id) abortRef.current?.abort()
+    putFollowUps(id, [])
+    mark(id, null)
+    stopJob(id)
     // The PC copies the chat and its attachments to Backup chats, then deletes them (deleteChat in electron/main.cjs).
     setPreview((p) => ((chatsRef.current[id]?.messages || []).some((m) => [...(m.files || []), ...(m.outputs || [])].some((f) => f.path === p?.path)) ? null : p))
     setChats((cs) => {
@@ -769,7 +880,8 @@ export default function App() {
   }
 
   function updateProject(id, patch) {
-    const next = projects.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: Date.now() } : p))
+    const next = projectsRef.current.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: Date.now() } : p))
+    projectsRef.current = next
     setProjects(next)
     saveProjects(next)
   }
@@ -803,7 +915,7 @@ export default function App() {
     const next = { ...c, folderId }
     setChats((cs) => ({ ...cs, [chatId]: next }))
     // Not while a reply streams into it: the reply's own save comes last and keeps the folder.
-    if (!(status === 'generating' && genChatId === chatId)) saveChat(next)
+    if (!jobsRef.current[chatId]) saveChat(next)
   }
   const unlockFolder = (id) => setUnlockedFolders((s) => new Set(s).add(id))
   // Sidebar actions (see Sidebar.jsx). 'unlock' takes a function to run once the folder is open.
@@ -887,29 +999,6 @@ export default function App() {
     setPreview(null)
   }, [openIsHidden])
 
-  // Turning Mobile mode on pauses chat here: a reply or image still being made is stopped first.
-  async function setMobileMode(on) {
-    if (on && status === 'generating') {
-      if (!confirm('A reply is still being written. Stop it and turn on Mobile mode?')) return
-      if (mediaJobRef.current) stopMedia()
-      else abortRef.current?.abort()
-    }
-    if (!isDesktop) {
-      setBrowserMobile(on)
-      remember('unix.mobileMode', on)
-      return
-    }
-    setAppSettings((s) => ({ ...s, mobileMode: on }))
-    const next = await updateSettings({ mobileMode: on })
-    if (next) setAppSettings(next)
-    // Chats made on the phone while Mobile mode was on are in the chats folder now.
-    if (!on) {
-      reloadChats().catch(() => {})
-      loadProjects().then(setProjects).catch(() => {})
-      loadFolders().then(setFolders).catch(() => {})
-    }
-  }
-
   // Commands a chat with its own working folder may run without asking (a project keeps its own list).
   function setAllowedCommands(chatId, change) {
     const c = chatsRef.current[chatId]
@@ -917,11 +1006,11 @@ export default function App() {
     const next = { ...c, allowedCommands: change(c.allowedCommands || []) }
     setChats((cs) => (cs[chatId] ? { ...cs, [chatId]: { ...cs[chatId], allowedCommands: next.allowedCommands } } : cs))
     // Not while a reply streams into it: the reply's own save comes last and keeps the list.
-    if (!abortRef.current) saveChat(next)
+    if (!jobsRef.current[chatId]) saveChat(next)
   }
 
   // The approval card in a reply: 'yes' | 'no' | 'always'.
-  const answerApproval = (answer) => approvalRef.current?.resolve(answer)
+  const answerApproval = (chatId, answer) => jobsRef.current[chatId]?.approve?.(answer)
 
   // Undo changes a reply made in the working folder (all of them, or one file).
   async function undoChanges(chatId, msgIndex, ids) {
@@ -939,6 +1028,18 @@ export default function App() {
     setChats((cs) => ({ ...cs, [chatId]: next }))
     saveChat(next)
   }
+
+  // "Number 2 in the queue…" for a chat that waits, here or on another device. null once its reply is being made here.
+  function waitingText(chatId) {
+    const job = jobs[chatId]
+    if (job) return job.state === 'waiting' ? placeText(queue, queue.tickets.find((t) => t.id === job.ticket)) : null
+    const other = queue.tickets.find((t) => t.chatId === chatId && t.client !== CLIENT)
+    return other ? `This chat is being answered on ${other.device}${other.place ? ` (number ${other.place} in the queue)` : ''}.` : null
+  }
+  // Opening a chat clears its highlight; one that needs an answer keeps it until it's answered.
+  useEffect(() => {
+    if (view.name === 'chat' && marks[view.id] === 'done') mark(view.id, null)
+  }, [view, marks])
 
   const newChat = () => {
     setDraftProject(null)
@@ -963,7 +1064,7 @@ export default function App() {
       const next = { ...c, web: on }
       setChats((cs) => ({ ...cs, [c.id]: next }))
       // Not while a reply streams into it: the reply's own save comes last and keeps this setting.
-      if (!(status === 'generating' && genChatId === c.id)) saveChat(next)
+      if (!jobsRef.current[c.id]) saveChat(next)
     }
   }
 
@@ -983,7 +1084,7 @@ export default function App() {
           Image engine: {comfyStatus.error}
         </span>
       )}
-      {gpuPct !== null && status !== 'loading' && (
+      {gpuPct !== null && !loadingInfo && (
         <span
           className={`pill ${gpuPct === 100 ? 'ok' : slot?.offload ? 'warn' : 'bad'}`}
           title="Share of the model held in GPU memory. Below 100% means part of it spilled to CPU/system RAM and will be slower."
@@ -995,8 +1096,7 @@ export default function App() {
   )
 
   const composerProps = {
-    status,
-    onStop: () => (mediaJobRef.current ? stopMedia() : abortRef.current?.abort()),
+    status: loadingInfo ? 'loading' : 'idle',
     model,
     featureId: activeFeature,
     onModel: switchModel,
@@ -1021,7 +1121,7 @@ export default function App() {
       <ChatFolder
         id={chatId}
         title={title}
-        busy={status !== 'idle'}
+        busy={!!jobs[chatId]}
         allowed={chats[chatId]?.allowedCommands}
         onAllowed={(list) => setAllowedCommands(chatId, () => list)}
         onError={setError}
@@ -1056,13 +1156,16 @@ export default function App() {
           <ChatView
             chat={openChat}
             reactions={gifPrefs.inchat ? { theme, gifs: themeGifs.inchat } : null}
-            generating={status === 'generating' && genChatId === openChat.id}
-            warming={warming && genChatId === openChat.id}
-            mediaProgress={mediaProgress}
+            generating={!!jobs[openChat.id]}
+            warming={!!jobs[openChat.id]?.warming}
+            waiting={waitingText(openChat.id)}
+            followUps={followUps[openChat.id]}
+            onCancelFollowUp={(key) => putFollowUps(openChat.id, (followUpsRef.current[openChat.id] || []).filter((f) => f.key !== key))}
+            mediaProgress={mediaProgress?.jobId === jobs[openChat.id]?.mediaJob ? mediaProgress : null}
             voice={voice}
             onPreview={setPreview}
             previewPath={preview?.path}
-            onApprove={answerApproval}
+            onApprove={(answer) => answerApproval(openChat.id, answer)}
             inProject={!!project}
             onUndo={(i, ids) => undoChanges(openChat.id, i, ids)}
           />
@@ -1070,6 +1173,8 @@ export default function App() {
         <Composer
           key={openChat.id}
           {...composerProps}
+          status={loadingInfo ? 'loading' : jobs[openChat.id] ? 'generating' : 'idle'}
+          onStop={() => stopJob(openChat.id)}
           autoFocus
           placeholder={placeholderFor}
           projectId={openChat.projectId}
@@ -1114,6 +1219,8 @@ export default function App() {
         }
       />
     )
+  } else if (view.name === 'mobile' && !isRemote) {
+    content = <MobileModePage />
   } else if (view.name === 'settings') {
     content = (
       <Settings
@@ -1135,8 +1242,7 @@ export default function App() {
         onAppSettings={setAppSettings}
         onModelsChanged={refreshModels}
         focus={view.focus}
-        mobileMode={mobileMode}
-        onMobileMode={setMobileMode}
+        onMobileMode={() => setView({ name: 'mobile' })}
         webStatus={webStatus}
       />
     )
@@ -1176,9 +1282,6 @@ export default function App() {
     )
   }
 
-  // Mobile mode: everything except Settings shows the lock instead of chat.
-  if (mobileMode && view.name !== 'settings') content = <MobileModeLock onTurnOff={() => setMobileMode(false)} />
-
   return (
     <div className={`shell ${narrow ? 'narrow' : ''}`}>
       {narrow && drawerOpen && <div className="drawer-scrim" onClick={() => setDrawerOpen(false)} />}
@@ -1192,22 +1295,22 @@ export default function App() {
         unlocked={unlockedFolders}
         onFolder={onFolder}
         view={view}
-        onNav={fromDrawer((v) => (v.name === 'settings' ? setView(v) : unlessMobile(setView)(v)))}
-        onNewChat={fromDrawer(unlessMobile(newChat))}
-        onSearch={fromDrawer(unlessMobile(() => setSearchOpen(true)))}
+        onNav={fromDrawer(setView)}
+        onNewChat={fromDrawer(newChat)}
+        onSearch={fromDrawer(() => setSearchOpen(true))}
         onRename={renameChat}
         onDelete={removeChat}
-        mobileMode={mobileMode}
-        onMobileMode={setMobileMode}
+        marks={marks}
+        tickets={queue.tickets}
         gif={
           gifPrefs.outchat && themeGifs.outchat.length > 0 ? (
-            <OutchatGif key={theme} gifs={themeGifs.outchat} busy={status === 'generating'} />
+            <OutchatGif key={theme} gifs={themeGifs.outchat} busy={busyCount > 0} />
           ) : null
         }
       />
       <div className="main">
         {narrow && (
-          <button className="icon-btn drawer-btn" title="Open menu" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
+          <button className={`icon-btn drawer-btn ${Object.keys(marks).length ? 'has-mark' : ''}`} title="Open menu" aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
             <SidebarIcon />
           </button>
         )}
@@ -1218,13 +1321,13 @@ export default function App() {
           </div>
         )}
         {content}
-        {mobileNotice && (
-          <div className="mobile-notice" role="status">
-            Mobile mode is on. Turn it off to use Unix here.
+        {toast && (
+          <div className="toast" role="status">
+            {toast}
           </div>
         )}
       </div>
-      {preview && view.name !== 'settings' && !mobileMode && (
+      {preview && view.name !== 'settings' && view.name !== 'mobile' && (
         <FilePreview file={preview} narrow={narrow} onClose={() => setPreview(null)} />
       )}
       {!isDesktop && matchMedia('(pointer: coarse)').matches && <PullToRefresh />}

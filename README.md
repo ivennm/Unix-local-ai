@@ -79,12 +79,14 @@ You don't need to change any access rules, open ports or touch your router.
 
 ### Use it
 
-1. On the PC, turn on **Mobile mode**: it's at the bottom of the sidebar and in Settings. Chat on the PC pauses while it's on, so the two don't compete for the graphics card.
+1. On the PC, click **Mobile mode**: it's at the bottom of the sidebar and in Settings.
 2. Scan the QR code on the PC with your phone's camera, or open the address shown under it (`https://<your-pc>.<your-tailnet>.ts.net`).
 3. To make it look like an app on an iPhone, tap **Share → Add to Home Screen**.
 
 Good to know:
-- Unix has to stay open on the PC. The PC won't go to sleep while Mobile mode is on, but closing Unix stops it. Mobile mode turns itself back on the next time you open Unix.
+- It works whenever Unix is open on the PC; there's nothing to turn on. With Tailscale connected, the PC won't go to sleep by itself while Unix is open. Closing Unix stops it.
+- You can use the PC and several devices at the same time. The graphics card makes one reply at a time, so other messages wait in a queue, in the order they were sent, and each shows its number. A chat that finishes while you're looking at another one is highlighted in the sidebar.
+- Keep Unix open on the phone until its reply is done: locking the phone stops the reply. A message that is still waiting is skipped while the phone is away and takes its turn when it's back.
 - Downloading models, changing folders and updates are done on the PC.
 - Pull down from the top of the page to reload it, for example after updating Unix on the PC.
 

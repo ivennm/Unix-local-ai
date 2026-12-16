@@ -103,6 +103,7 @@ function createChatFiles({ getDir, readJson, writeJson }) {
 
   return {
     list: queued(list),
+    get: queued(read),
     save: queued(save),
     remove: queued(remove),
     sort: queued(sort),
