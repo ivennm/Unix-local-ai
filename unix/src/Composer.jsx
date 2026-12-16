@@ -277,7 +277,10 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
   }, [open])
 
   const lower = (s) => String(s || '').toLowerCase()
-  const uses = (s) => s.installedEntry && lower(s.installedEntry.model) === lower(model)
+  // Image and video list every model on disk, the feature's usual one first; other features have one each.
+  const rowsOf = (s) => [s.installedEntry, ...(s.installedOptions || []).filter((m) => m.id !== s.installedEntry?.id)].filter(Boolean)
+  const entryOf = (s) => rowsOf(s).find((m) => lower(m.model) === lower(model))
+  const uses = (s) => !!entryOf(s)
   // Prefer the feature the user picked: Coding and General chat can both be on the same model.
   const current = features.find((s) => s.feature.id === featureId && uses(s)) || features.find(uses)
   // Installed models that no feature is using (e.g. ones pulled by hand, or a feature's previous model).
@@ -285,7 +288,7 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
   const label = loading
     ? 'Starting…'
     : current
-    ? `${current.feature.label} · ${current.feature.runtime === 'comfyui' ? current.installedEntry.name : shortName(model)}`
+    ? `${current.feature.label} · ${current.feature.runtime === 'comfyui' ? entryOf(current).name : shortName(model)}`
     : model && installed.some((m) => lower(m.name) === lower(model))
       ? shortName(model)
       : 'No model installed'
@@ -315,20 +318,24 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
             .map((s) => {
             const f = s.feature
             const active = current?.feature.id === f.id
-            if (s.state === 'installed') {
+            const rows = rowsOf(s).map((m) => {
+              const on = active && entryOf(s)?.id === m.id
               return (
-                <button key={f.id} className={`model-row ${active ? 'active' : ''}`} onClick={() => pick(s.installedEntry.model, f.id)}>
+                <button key={`${f.id}:${m.id}`} className={`model-row ${on ? 'active' : ''}`} onClick={() => pick(m.model, f.id)}>
                   <span className="model-row-label">{f.label}</span>
                   <span className="model-row-sub">
-                    {s.installedEntry.name}
-                    {s.installedEntry.bestFor && <span className="model-row-hint">{s.installedEntry.bestFor}</span>}
+                    {m.name}
+                    {m.bestFor && <span className="model-row-hint">{m.bestFor}</span>}
                   </span>
-                  {active && <span className="model-row-check">✓</span>}
+                  {on && <span className="model-row-check">✓</span>}
                 </button>
               )
-            }
+            })
+            if (s.state === 'installed') return rows
             const pct = s.download?.total ? Math.round((s.download.completed / s.download.total) * 100) : 0
-            return (
+            // The model chosen in Settings isn't on disk yet; others for the same feature may be.
+            return [
+              ...rows,
               <div key={f.id} className={`model-row off state-${s.state}`} title={s.reason || ''}>
                 <span className="model-row-label">{f.label}</span>
                 <span className="model-row-sub">
@@ -344,8 +351,8 @@ function ModelMenu({ model, featureId, features, installed, loading, busy, onMod
                     {s.state === 'incomplete' ? 'Resume' : 'Get it'}
                   </button>
                 )}
-              </div>
-            )
+              </div>,
+            ]
           })}
           {others.length > 0 && (
             <>

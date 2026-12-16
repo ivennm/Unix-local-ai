@@ -31,6 +31,9 @@ export const onMoveProgress = (cb) => (api ? api.onMoveProgress(cb) : () => {})
 export const updateSettings = (patch) => (api ? api.updateSettings(patch) : Promise.resolve(null))
 
 // Image & video generation (ComfyUI, electron/comfy.cjs). Desktop app, or the PC from a phone.
+// Image/video models the user put in the models folder: { models (like catalog entries), unknown: [{ name, sizeGb, reason }] }.
+export const getComfyFound = () =>
+  (pc?.comfyFound ? pc.comfyFound().catch(() => null) : Promise.resolve(null)).then((r) => ({ models: r?.models || [], unknown: r?.unknown || [] }))
 export const getComfyInstalled = () => (pc ? pc.comfyInstalled() : Promise.resolve([]))
 export const getComfyStatus = () => (pc ? pc.comfyStatus() : Promise.resolve({ state: 'stopped' }))
 export const onComfyStatus = (cb) => (pc ? pc.onComfyStatus(cb) : () => {})

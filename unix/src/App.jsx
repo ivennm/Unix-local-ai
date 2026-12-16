@@ -13,6 +13,7 @@ import {
   getPullStatus,
   onPullProgress,
   getComfyInstalled,
+  getComfyFound,
   getComfyStatus,
   onComfyStatus,
   generateMedia,
@@ -122,6 +123,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => load('unix.sidebar', false))
   const [name, setName] = useState(() => load('unix.name', ''))
   const [comfyInstalled, setComfyInstalled] = useState([]) // image/video catalog models with all files present
+  const [comfyFound, setComfyFound] = useState({ models: [], unknown: [] }) // image/video files the user added to the models folder
   const [comfyStatus, setComfyStatus] = useState({ state: 'stopped' })
   const [mediaProgress, setMediaProgress] = useState(null) // { jobId, stage, value, max }
   const [mediaOpts, setMediaOpts] = useState(() =>
@@ -187,8 +189,8 @@ export default function App() {
 
   // Ollama models + image/video models (ComfyUI files) that are on disk.
   const installedNames = useMemo(
-    () => new Set([...installed.map((m) => m.name), ...comfyInstalled]),
-    [installed, comfyInstalled]
+    () => new Set([...installed.map((m) => m.name), ...comfyInstalled, ...comfyFound.models.map((m) => m.model)]),
+    [installed, comfyInstalled, comfyFound]
   )
   // Per feature: which model fits this PC and whether it's installed (src/modelState.js).
   // Downloads: running/queued → 'downloading'; failed, or left unfinished last time → 'incomplete'.
@@ -203,8 +205,8 @@ export default function App() {
     return d
   }, [pulls])
   const states = useMemo(
-    () => featureStates({ hw, installedNames, chosen: appSettings?.features || {}, downloads }),
-    [hw, installedNames, appSettings, downloads]
+    () => featureStates({ hw, installedNames, chosen: appSettings?.features || {}, downloads, found: comfyFound.models }),
+    [hw, installedNames, appSettings, downloads, comfyFound]
   )
   // Changes when a download finishes, so the installed list is refreshed right away.
   const doneKey = Object.entries(pulls.jobs)
@@ -354,7 +356,7 @@ export default function App() {
   // Installed models (refresh occasionally so new pulls show up). Only once the engine is up.
   const refreshModels = useCallback(
     () =>
-      Promise.all([listModels(), getComfyInstalled().then(setComfyInstalled)])
+      Promise.all([listModels(), getComfyInstalled().then(setComfyInstalled), getComfyFound().then(setComfyFound)])
         .then(([m]) => {
           setInstalled(m)
           setModelsLoaded(true)
@@ -1122,6 +1124,7 @@ export default function App() {
         states={states}
         onRescan={rescanHardware}
         installed={installed}
+        foundUnknown={comfyFound.unknown}
         engine={engine}
         comfyStatus={comfyStatus}
         voicePrefs={voicePrefs}

@@ -18,6 +18,7 @@ const { createGateway } = require('./gateway.cjs')
 const { createFiles } = require('./files.cjs')
 const { createBackups } = require('./backups.cjs')
 const { createWorkspaces } = require('./workspace.cjs')
+const { createLocalModels } = require('./localModels.cjs')
 const CATALOG = require('./catalog.json')
 
 // Generated images/videos are shown in the page through unix-media://file/?path=… (see protocol.handle below).
@@ -119,6 +120,8 @@ const puller = createPuller({
 })
 // Catalog entries downloaded as plain files/archives (image, video, voice) rather than through Ollama.
 const fileEntry = (model) => CATALOG.models.find((m) => (m.files || m.archive) && m.model === model)
+// Image/video models the user put in the models folder themselves.
+const localModels = createLocalModels({ getModelsDir: () => currentModelsDir(), catalog: CATALOG })
 const userData = app.getPath('userData')
 const RUNTIMES = {
   comfyui: {
@@ -503,6 +506,10 @@ ipcMain.handle('models:info', async () => {
 
 ipcMain.handle('models:delete', async (_e, model) => {
   const name = String(model)
+  if (localModels.isFound(name)) {
+    await comfy.stop() // release file handles before deleting
+    return localModels.remove(name).catch((e) => ({ ok: false, error: String(e.message || e) }))
+  }
   if (!MODEL_NAME.test(name)) return { ok: false, error: 'Bad model name' }
   const entry = fileEntry(name)
   if (entry) {
@@ -607,6 +614,7 @@ ipcMain.handle('pull:status', () => ({ jobs: allJobs(), pending: settings.pendin
 // ---------- Image & video (ComfyUI) ----------
 
 // Image/video/voice models that are fully on disk (catalog model names).
+share('comfy:found', () => localModels.scan())
 share('comfy:installed', () => dl.installedFileModels(currentModelsDir(), CATALOG))
 share('comfy:status', () => comfy.getStatus())
 ipcMain.handle('comfy:openLog', () => shell.openPath(comfy.logFile))
@@ -626,7 +634,9 @@ async function unloadOllamaModels() {
 let mediaBusy = false
 // req: { jobId, modelId (catalog id), prompt, aspect, seconds }
 share('media:generate', async (req) => {
-  const entry = CATALOG.models.find((m) => m.comfy && m.id === req?.modelId)
+  const entry = localModels.isFound(req?.modelId)
+    ? (await localModels.scan()).models.find((m) => m.id === req.modelId)
+    : CATALOG.models.find((m) => m.comfy && m.id === req?.modelId)
   if (!entry) return { ok: false, error: 'Unknown image/video model.' }
   if (!dl.entryReady(currentModelsDir(), entry)) {
     return { ok: false, error: `${entry.name} is not downloaded yet. Get it in Settings → Models.` }

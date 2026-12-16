@@ -3,7 +3,7 @@ import { isDesktop, isRemote, getSettings, pickFolder, setChatsDir, setImagesDir
 import { FolderIcon } from './Icons.jsx'
 import { remote } from './remote.js'
 import { MobileModeSwitch } from './MobileMode.jsx'
-import { MODELS, STATE_LABELS, capacity, fits } from './modelState.js'
+import { STATE_LABELS, capacity, fits } from './modelState.js'
 import {
   modelsInfo,
   deleteModel,
@@ -36,6 +36,7 @@ export default function Settings({
   hw,
   states,
   onRescan,
+  foundUnknown,
   installed,
   engine,
   comfyStatus,
@@ -132,6 +133,7 @@ export default function Settings({
         hw={hw}
         states={states}
         installed={installed}
+        foundUnknown={foundUnknown}
         engine={engine}
         comfyStatus={comfyStatus}
         appSettings={appSettings}
@@ -554,7 +556,7 @@ function ThisPC({ hw, onRescan }) {
 }
 
 // Settings → Models: per-feature download/remove/change, other models, models folder, engine.
-function Models({ hw, states, installed, engine, comfyStatus, appSettings, onAppSettings, onModelsChanged }) {
+function Models({ hw, states, installed, foundUnknown = [], engine, comfyStatus, appSettings, onAppSettings, onModelsChanged }) {
   const [info, setInfo] = useState(null) // { dir, shared, freeGb }
   const [confirm, setConfirm] = useState(null) // model name being removed
   const [msg, setMsg] = useState('')
@@ -640,9 +642,7 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
           {states.map((s) => {
             const f = s.feature
             const e = s.entry
-            const options = MODELS.filter(
-              (m) => m.feature === f.id && (fits(m, cap) || installedNames.has(lower(m.model)))
-            )
+            const options = s.options.filter((m) => m.found || fits(m, cap) || installedNames.has(lower(m.model)))
             const noSpace = e?.sizeGb && info?.freeGb != null && info.freeGb < (e.installGb || e.sizeGb) + SPACE_MARGIN_GB
             const pct = s.download?.total ? Math.round((s.download.completed / s.download.total) * 100) : 0
             const removing = confirm && e && lower(confirm) === lower(e.model) && s.state === 'installed'
@@ -663,7 +663,7 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
                             <option key={m.id} value={m.id}>
                               {m.name} · {m.sizeGb} GB
                               {m.id === s.recommended?.id ? ' (recommended)' : ''}
-                              {installedNames.has(lower(m.model)) ? ' (installed)' : ''}
+                              {installedNames.has(lower(m.model)) || s.installedOptions.some((x) => x.id === m.id) ? ' (installed)' : ''}
                             </option>
                           ))}
                         </select>
@@ -778,6 +778,20 @@ function Models({ hw, states, installed, engine, comfyStatus, appSettings, onApp
               </div>
             )
           )}
+        </>
+      )}
+
+      {foundUnknown.length > 0 && (
+        <>
+          <h3>Found in the models folder, but not usable yet</h3>
+          {foundUnknown.map((m) => (
+            <div key={m.name} className="found-model">
+              <div>
+                {m.name} <span className="dim small">{m.sizeGb} GB</span>
+              </div>
+              <div className="dim small">{m.reason}</div>
+            </div>
+          ))}
         </>
       )}
 

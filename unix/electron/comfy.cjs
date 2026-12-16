@@ -351,7 +351,7 @@ const FRAMES = { 2: 49, 3: 73, 5: 121 }
 function buildWorkflow(entry, { prompt, aspect = 'square', seconds = 3, seed }) {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, 'workflows', `${entry.comfy.workflow}.json`), 'utf8'))
   const s = Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 48)
-  if (entry.comfy.workflow === 'z-image-turbo') {
+  if (['z-image-turbo', 'z-image-base'].includes(entry.comfy.workflow)) {
     const [w, h] = ASPECTS.image[aspect] || ASPECTS.image.square
     wf['57:27'].inputs.text = prompt
     Object.assign(wf['57:13'].inputs, { width: w, height: h })

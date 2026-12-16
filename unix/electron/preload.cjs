@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('unixAPI', {
   stopVoice: () => ipcRenderer.invoke('voice:stop'),
   // Image & video (ComfyUI)
   comfyInstalled: () => ipcRenderer.invoke('comfy:installed'),
+  comfyFound: () => ipcRenderer.invoke('comfy:found'),
   comfyStatus: () => ipcRenderer.invoke('comfy:status'),
   openComfyLog: () => ipcRenderer.invoke('comfy:openLog'),
   onComfyStatus: (cb) => {

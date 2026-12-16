@@ -57,18 +57,23 @@ function unsupportedReason(featureId, hw) {
 
 /**
  * One entry per feature:
- *   { feature, state, entry, recommended, installedEntry, reason, download }
+ *   { feature, state, entry, recommended, installedEntry, installedOptions, options, reason, download }
  * state: 'installed' | 'downloading' | 'incomplete' | 'not-installed' | 'unsupported' | 'coming-soon'
  * entry = the model to use/show: the installed one, else the user's choice, else the recommendation.
  *
+ * options = every model for the feature (catalog, plus found files); installedOptions = the image/video ones on disk,
+ * all of them offered in the model menu (chat models no feature uses are listed there by Ollama's own list).
+ *
+ * found: image/video models the user put in the models folder (electron/localModels.cjs). Optional.
  * installedNames: Set of Ollama model names (from /api/tags).
  * chosen: { [featureId]: modelId } the user picked (setup / Settings, Phase 4+). Optional.
  * downloads: { [modelName]: { state: 'downloading' | 'incomplete', completed, total } } (Phase 4+). Optional.
  */
-export function featureStates({ hw, installedNames, chosen = {}, downloads = {} }) {
+export function featureStates({ hw, installedNames, chosen = {}, downloads = {}, found = [] }) {
   const has = new Set([...(installedNames || [])].map(norm))
   return FEATURES.map((feature) => {
-    const options = byFeature(feature.id)
+    const options = [...byFeature(feature.id), ...found.filter((m) => m.feature === feature.id)]
+    const installedOptions = feature.runtime === 'comfyui' && feature.available ? options.filter((m) => has.has(norm(m.model))) : []
     const recommended = recommend(feature.id, hw)
     const chosenEntry = options.find((m) => m.id === chosen[feature.id]) || null
     // If the user picked a model for this feature, only that one counts. Otherwise use the
@@ -90,7 +95,7 @@ export function featureStates({ hw, installedNames, chosen = {}, downloads = {} 
     else state = 'not-installed'
 
     const reason = recommended || installedEntry ? '' : unsupportedReason(feature.id, hw)
-    return { feature, state, entry, recommended, installedEntry, reason, download }
+    return { feature, state, entry, recommended, installedEntry, installedOptions, options, reason, download }
   })
 }
 
@@ -103,6 +108,11 @@ export function modelSettings(name, states, featureId = null) {
   const uses = (s) => s.entry && norm(s.entry.model) === norm(name)
   const picked = (featureId && states?.find((s) => s.feature.id === featureId && uses(s))) || states?.find(uses)
   if (picked) return { ...picked.entry, feature: picked.feature }
+  // An image/video model picked in the model menu that isn't the feature's usual one.
+  for (const s of states || []) {
+    const m = s.installedOptions?.find((x) => norm(x.model) === norm(name))
+    if (m) return { ...m, feature: s.feature }
+  }
   const any = MODELS.find((m) => norm(m.model) === norm(name))
   return any ? { ...any, feature: FEATURES.find((f) => f.id === any.feature) } : null
 }

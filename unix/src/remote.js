@@ -76,6 +76,7 @@ export const remote =
   typeof window !== 'undefined' && window.unixRemote
     ? {
         scanHardware: (force) => call('hardware:scan', !!force).then((r) => (r?.ok === false ? null : r)),
+        comfyFound: () => call('comfy:found'),
         comfyInstalled: () => call('comfy:installed').then((r) => (Array.isArray(r) ? r : [])),
         comfyStatus: () => call('comfy:status'),
         onComfyStatus: (cb) => on('comfy:status', cb),
