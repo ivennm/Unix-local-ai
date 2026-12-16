@@ -1,4 +1,5 @@
-// A working folder per project (files-plan.md, steps 4–5): the only code that touches it. Every path the AI gives
+// A working folder per project, or per chat outside a project (files-plan.md, steps 4–5; projectId is then the
+// chat's id): the only code that touches it. Every path the AI gives
 // is resolved inside the project's folder (".." and links pointing outside are refused), every change is backed up
 // to <folder>\.unix\history first so it can be undone, and commands run in the folder with a time limit.
 // The page asks the user before deleting or running anything; this file only does what it's told, safely.
@@ -31,7 +32,7 @@ function folderProblem(dir, protect = []) {
   if (banned.some((b) => isInside(b, full))) return 'System and program folders can’t be a working folder.'
   if (norm(full) === norm(home)) return 'Your whole user folder can’t be a working folder. Choose or create a folder inside it.'
   if (['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos', 'onedrive'].some((n) => norm(full) === norm(path.join(home, n))))
-    return 'Choose or create a folder inside it, so the AI only sees that project’s files.'
+    return 'Choose or create a folder inside it, so the AI only sees the files it needs.'
   for (const p of protect.filter(Boolean)) if (isInside(p, full) || isInside(full, p)) return 'That folder holds Unix’s own files (chats, attachments or models). Choose another folder.'
   return null
 }
@@ -45,7 +46,7 @@ function createWorkspaces({ getMap, setMap, protect = () => [] }) {
   // A path the AI gave → a full path inside the folder, or an error. Links are followed and checked too.
   async function resolveIn(projectId, rel = '.') {
     const base = dirOf(projectId)
-    if (!base) throw new Error('This project has no working folder (or it was moved or deleted).')
+    if (!base) throw new Error('There is no working folder (or it was moved or deleted).')
     const clean = String(rel ?? '.').replace(/^["']|["']$/g, '').trim() || '.'
     const full = path.resolve(base, clean)
     if (!isInside(base, full)) throw new Error(`"${clean}" is outside the working folder. Use paths inside it, like "src/app.js".`)
@@ -100,6 +101,8 @@ function createWorkspaces({ getMap, setMap, protect = () => [] }) {
       .map((l) => JSON.parse(l))
     const wanted = new Set(ids || [])
     const list = index.filter((e) => wanted.has(e.id)).sort((a, b) => b.at - a.at || (b.id > a.id ? 1 : -1))
+    // Made in another folder (the folder was changed since): nothing here to put back.
+    if (!list.length) return { ok: false, error: 'These changes were made in a different working folder. Switch back to it to undo them.' }
     const restored = []
     for (const e of list) {
       const { full } = await resolveIn(projectId, e.rel)
@@ -234,7 +237,7 @@ function createWorkspaces({ getMap, setMap, protect = () => [] }) {
   // Runs in the working folder with the user's normal shell (cmd on Windows). Output is trimmed for the model.
   function run(projectId, command, { jobId = crypto.randomUUID(), timeoutSec = 120, onOutput } = {}) {
     const base = dirOf(projectId)
-    if (!base) return Promise.resolve({ ok: false, error: 'This project has no working folder.' })
+    if (!base) return Promise.resolve({ ok: false, error: 'There is no working folder.' })
     const cmd = String(command || '').trim()
     if (!cmd) return Promise.resolve({ ok: false, error: 'No command.' })
     return new Promise((resolve) => {

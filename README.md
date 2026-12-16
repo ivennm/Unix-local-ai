@@ -14,7 +14,7 @@ A Windows desktop app for running AI models on your own PC: chat, coding help, i
   - talk instead of typing (Parakeet speech-to-text)
   - have replies read out loud (Kokoro text-to-speech)
 - **Files:** add PDFs, Word, Excel and PowerPoint files, code, photos or audio recordings to a chat. The AI reads them, and it can make finished files for you (PDF, Word, Excel, text and code), including completed homework.
-- **Projects:** group chats and give each project its own instructions. A project can have a working folder on your PC, where the AI can read, write and run code. It asks before it deletes anything or runs a command, and every change can be undone.
+- **Projects:** group chats and give each project its own instructions. A project, or a single chat, can have a working folder on your PC, where the AI can read, write and run code. It asks before it deletes anything or runs a command, and every change can be undone.
 - **Folders:** sort chats into folders in the sidebar. Right-click the list (or hold it on a phone) to add one, and drag chats in. A folder can have a password, which hides its chats in Unix until the password is typed.
 - **Backup chats:** a deleted chat is copied to a backup folder first, with its files, so it can be brought back from **Settings → Backup chats**. Backups are only deleted when you delete them there.
 - **Experimental: uncensored** (off unless you turn it on): Qwen4 35B-A3B with its refusals removed, for adults who want a model that doesn't turn requests down. It can write harmful, offensive or false things, shows a warning before it downloads, and is only used in chats where you pick it. Needs an NVIDIA card with 16 GB and 24 GB of RAM; the download is 31 GB, with about 62 GB free needed while it installs.

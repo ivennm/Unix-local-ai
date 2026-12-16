@@ -567,7 +567,7 @@ export function createDocToolset({ files = [], projectId = null, onStep, onOutpu
     noteChange(r.change, file)
     onStep({ state: 'done', label: file.name }, step)
     onOutput(file)
-    const where = r.inWorkspace ? 'in the project’s working folder' : 'in Unix’s Files folder'
+    const where = r.inWorkspace ? 'in the working folder' : 'in Unix’s Files folder'
     return `Saved "${file.name}" (${Math.max(1, Math.round(file.size / 1024))} KB) ${where}. The user can see and download it now, so don't repeat its contents. Reply with a short note on what the file contains; mention anything you were unsure of only if there is something.`
   }
 

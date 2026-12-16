@@ -29,6 +29,7 @@ export default function Composer({
   projects,
   projectId,
   onProject, // null = project is fixed for this chat
+  folder, // the working folder button (src/ChatFolder.jsx), for chats outside a project
   autoFocus,
   webAvailable, // show the globe (desktop app or phone, text models)
   web, // web search on for this chat
@@ -127,6 +128,7 @@ export default function Composer({
         <div className="composer-row">
           <div className="composer-left">
             {attachAvailable && <AttachButton onFiles={pending.add} />}
+            {folder}
             {mediaKind && (
               <>
                 <label className="chip-select" title="Shape">

@@ -822,7 +822,7 @@ ipcMain.handle('media:open', (_e, p) => {
 })
 
 // ---------- Working folders (electron/workspace.cjs, files-plan.md steps 4–5) ----------
-// Which folder each project works in lives in settings.json, set only from this PC's folder picker.
+// Which folder each project (or chat outside a project, by its id) works in lives in settings.json, set only from this PC's folder picker.
 const workspaces = createWorkspaces({
   getMap: () => settings.workspaces || {},
   setMap: async (m) => {
@@ -863,7 +863,7 @@ ipcMain.handle('workspace:choose', async (e, projectId, projectName) => {
 ipcMain.handle('workspace:create', async (_e, projectId, projectName) => {
   const name = String(projectName || 'Project').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 80) || 'Project'
   let dir = path.join(app.getPath('documents'), 'Unix', 'Projects', name)
-  for (let k = 2; require('node:fs').existsSync(dir) && (await fs.readdir(dir)).length; k++) dir = path.join(app.getPath('documents'), 'Unix', 'Projects', `${name} ${k}`)
+  for (let k = 2; require('node:fs').existsSync(dir) && (workspaces.inAny(dir) || (await fs.readdir(dir)).length); k++) dir = path.join(app.getPath('documents'), 'Unix', 'Projects', `${name} ${k}`)
   return workspaces.setFolder(projectId, dir)
 })
 ipcMain.handle('workspace:clear', (_e, projectId) => workspaces.clearFolder(projectId))
@@ -1031,6 +1031,8 @@ const chatStore = {
       await attachments.remove(backups.attachmentsOf(chat))
     }
     await fs.rm(file, { force: true })
+    // Its working folder and the files in it stay; only the link to it goes.
+    if (settings.workspaces?.[String(id)]) await workspaces.clearFolder(id)
   },
   listProjects: () => readJson(projectsFile(), []),
   saveProjects: (projects) => writeJson(projectsFile(), Array.isArray(projects) ? projects : []),

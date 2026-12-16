@@ -31,6 +31,7 @@ import { chatWithTools, NoToolsError } from './agent.js'
 import { withAttachments, fileInstructions, createFileToolset } from './attachments.js'
 import { createDocToolset, docInstructions } from './makeFiles.js'
 import { createWorkspaceToolset, workspaceInstructions } from './workspaceTools.js'
+import ChatFolder from './ChatFolder.jsx'
 import FilePreview from './FilePreview.jsx'
 import { WebIntro } from './WebSearch.jsx'
 import { THEMES } from './themes.js'
@@ -100,6 +101,10 @@ export default function App() {
   const [folderDialog, setFolderDialog] = useState(null) // { mode, id, then }
   const [view, setView] = useState({ name: 'home' })
   const [draftProject, setDraftProject] = useState(null)
+  // The id the next chat from the start page will get, so a working folder can be picked before the first message.
+  // Remembered, so a folder picked but not used yet is still there after a restart.
+  const [draftChatId, setDraftChatId] = useState(() => load('unix.draftChat', null) || newId())
+  useEffect(() => remember('unix.draftChat', draftChatId), [draftChatId])
   const [status, setStatus] = useState('idle') // idle | loading | generating
   const [loadingInfo, setLoadingInfo] = useState(null) // { title, detail } while a model loads (full-window overlay)
   const [genChatId, setGenChatId] = useState(null)
@@ -427,6 +432,20 @@ export default function App() {
     if (id) updateProject(id, {})
   }
 
+  // The id for a new chat. Outside a project it's the start page's draft id, which may already have a folder; in a
+  // project the project's folder is used, so one picked for the draft is let go.
+  function takeChatId(projectId) {
+    if (!projectId) {
+      setDraftChatId(newId())
+      return draftChatId
+    }
+    if (isDesktop && view.name === 'home') {
+      workspace('clear', draftChatId)
+      setDraftChatId(newId())
+    }
+    return newId()
+  }
+
   // Send a message: continue the open chat, or start a new one (optionally inside a project).
   // files: attachments already stored on the PC by the composer ([{ name, path, kind, size }]).
   function send(text, projectForNew = null, files = []) {
@@ -451,7 +470,7 @@ export default function App() {
     const now = Date.now()
     const existing = view.name === 'chat' ? chatsRef.current[view.id] : null
     const base = existing || {
-      id: newId(),
+      id: takeChatId(projectForNew),
       title: titleFrom(text || files[0]?.name || 'Files'),
       projectId: projectForNew,
       createdAt: now,
@@ -483,8 +502,10 @@ export default function App() {
     const useWeb = !!chat.web && webReady
     const toolsOn = slot?.tools !== false
     const coding = (slot?.feature?.id || activeFeature) === 'coding'
-    // The project's working folder (set on the PC, on the project page), if it has one.
-    const wsDir = project && toolsOn ? (await workspace('get', project.id).catch(() => null))?.dir || null : null
+    // The working folder, if there is one: the project's (set on the project page), or the chat's own (set in the
+    // message box) when it isn't in a project.
+    const wsId = chat.projectId || id
+    const wsDir = toolsOn ? (await workspace('get', wsId).catch(() => null))?.dir || null : null
 
     let reply = { role: 'assistant', content: '', thinking: '', model }
     setWarming(firstReplyRef.current)
@@ -557,7 +578,7 @@ export default function App() {
           prepared.files.length && fileInstructions(prepared.files, { tools: fileTools && !simple }),
           useWeb && webInstructions({ simple }),
           !simple && toolsOn && docInstructions({ hasFiles: prepared.files.length > 0, forms, books }),
-          !simple && wsDir && workspaceInstructions({ dir: wsDir, coding }),
+          !simple && wsDir && workspaceInstructions({ dir: wsDir, coding, inProject: !!project }),
         ]
           .filter(Boolean)
           .join('\n\n')
@@ -582,19 +603,21 @@ export default function App() {
       const toolsets = []
       if (toolsOn && useWeb) toolsets.push(createWebToolset({ num_ctx, signal, onWeb: (web) => onUpdate({ web }) }))
       if (fileTools) toolsets.push(createFileToolset({ files: prepared.files, num_ctx, onStep: onFileStep }))
-      if (toolsOn) toolsets.push(createDocToolset({ files: prepared.files, projectId: wsDir ? project.id : null, onStep: onFileStep, onOutput, onChange }))
+      if (toolsOn) toolsets.push(createDocToolset({ files: prepared.files, projectId: wsDir ? wsId : null, onStep: onFileStep, onOutput, onChange }))
       if (wsDir) {
         toolsets.push(
           createWorkspaceToolset({
-            projectId: project.id,
+            projectId: wsId,
             dir: wsDir,
             coding,
             signal,
             onStep: onFileStep,
             onChange,
             ask,
-            allowed: project.allowedCommands || [],
+            allowed: (project || chatsRef.current[id] || chat).allowedCommands || [],
             onAllow: (command) => {
+              // Saved with the chat when the reply ends.
+              if (!project) return setAllowedCommands(id, (list) => [...new Set([...list, command])])
               const p = projectsRef.current.find((x) => x.id === project.id)
               if (p) updateProject(p.id, { allowedCommands: [...new Set([...(p.allowedCommands || []), command])] })
             },
@@ -682,7 +705,7 @@ export default function App() {
     const opts = mediaOpts[kind] || {}
     const now = Date.now()
     const existing = view.name === 'chat' ? chatsRef.current[view.id] : null
-    const base = existing || { id: newId(), title: titleFrom(text), projectId: projectForNew, createdAt: now, messages: [] }
+    const base = existing || { id: takeChatId(projectForNew), title: titleFrom(text), projectId: projectForNew, createdAt: now, messages: [] }
     const history = [...base.messages, { role: 'user', content: text, media: true }]
     let reply = { role: 'assistant', content: '', model, modelName: slot.name, kind, prompt: text, ...opts }
     const id = base.id
@@ -885,14 +908,24 @@ export default function App() {
     }
   }
 
+  // Commands a chat with its own working folder may run without asking (a project keeps its own list).
+  function setAllowedCommands(chatId, change) {
+    const c = chatsRef.current[chatId]
+    if (!c) return
+    const next = { ...c, allowedCommands: change(c.allowedCommands || []) }
+    setChats((cs) => (cs[chatId] ? { ...cs, [chatId]: { ...cs[chatId], allowedCommands: next.allowedCommands } } : cs))
+    // Not while a reply streams into it: the reply's own save comes last and keeps the list.
+    if (!abortRef.current) saveChat(next)
+  }
+
   // The approval card in a reply: 'yes' | 'no' | 'always'.
   const answerApproval = (answer) => approvalRef.current?.resolve(answer)
 
   // Undo changes a reply made in the working folder (all of them, or one file).
   async function undoChanges(chatId, msgIndex, ids) {
     const c = chatsRef.current[chatId]
-    if (!c?.projectId) return
-    const r = await workspace('undo', c.projectId, ids)
+    if (!c) return
+    const r = await workspace('undo', c.projectId || chatId, ids)
     if (!r?.ok) return setError(r?.error || 'Could not undo.')
     const latest = chatsRef.current[chatId]
     const next = {
@@ -980,6 +1013,18 @@ export default function App() {
     // Attachments: text models only (image/video prompts are just words). Not in the plain browser dev page.
     attachAvailable: (isDesktop || isRemote) && !mediaKind,
   }
+  // The folder button: chats outside a project, with a model that can use files (a project's folder is on its page).
+  const folderButton = (chatId, title) =>
+    (isDesktop || isRemote) && !mediaKind && slot?.tools !== false ? (
+      <ChatFolder
+        id={chatId}
+        title={title}
+        busy={status !== 'idle'}
+        allowed={chats[chatId]?.allowedCommands}
+        onAllowed={(list) => setAllowedCommands(chatId, () => list)}
+        onError={setError}
+      />
+    ) : null
   const placeholderFor =
     mediaKind === 'image'
       ? 'Describe the image you want…'
@@ -1016,6 +1061,7 @@ export default function App() {
             onPreview={setPreview}
             previewPath={preview?.path}
             onApprove={answerApproval}
+            inProject={!!project}
             onUndo={(i, ids) => undoChanges(openChat.id, i, ids)}
           />
         </div>
@@ -1026,6 +1072,7 @@ export default function App() {
           placeholder={placeholderFor}
           projectId={openChat.projectId}
           onProject={null}
+          folder={openChat.projectId ? null : folderButton(openChat.id, openChat.title)}
           onSend={(t, files) => send(t, null, files)}
           web={!!openChat.web && webReady}
           onWeb={(on) => toggleWeb(openChat.id, on)}
@@ -1116,6 +1163,7 @@ export default function App() {
             placeholder={mediaKind ? placeholderFor : 'How can I help you today?'}
             projectId={draftProject}
             onProject={setDraftProject}
+            folder={draftProject ? null : folderButton(draftChatId, 'New chat')}
             onSend={(t, files) => send(t, draftProject, files)}
             web={draftWeb && webReady}
             onWeb={(on) => toggleWeb(null, on)}

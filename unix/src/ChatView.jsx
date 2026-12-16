@@ -21,7 +21,7 @@ const FOLLOW_SLACK = 48
 export const MD_PLUGINS = { remark: [remarkGfm, remarkMath], rehype: [[rehypeKatex, { throwOnError: false, strict: 'ignore' }]] }
 
 // reactions: { theme, gifs } of the current theme, or null when in-chat GIFs are off.
-export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions, onPreview, onApprove, onUndo }) {
+export default function ChatView({ chat, generating, warming, mediaProgress, voice, reactions, onPreview, onApprove, onUndo, inProject }) {
   const bottomRef = useRef(null)
   const [reading, setReading] = useState({ key: null, state: 'idle' })
   useEffect(() => {
@@ -96,7 +96,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
                 {m.web && !(generating && isLast && !m.content) && <WebSources web={m.web} />}
                 <MessageFiles files={m.outputs} outputs onOpen={onPreview} />
                 {m.changes?.length > 0 && <FolderChanges changes={m.changes} busy={generating && isLast} onUndo={(ids) => onUndo?.(i, ids)} onPreview={onPreview} />}
-                {m.approval && generating && isLast && <ApprovalCard q={m.approval} onAnswer={onApprove} />}
+                {m.approval && generating && isLast && <ApprovalCard inProject={inProject} q={m.approval} onAnswer={onApprove} />}
                 {m.stopped && <div className="meta">Stopped</div>}
                 {m.gif && reactions && m.gif.theme === reactions.theme && (
                   <ReactionGif
@@ -134,7 +134,7 @@ export default function ChatView({ chat, generating, warming, mediaProgress, voi
   )
 }
 
-// What a reply changed in the project's working folder, each with Undo (and Undo all).
+// What a reply changed in the working folder, each with Undo (and Undo all).
 function FolderChanges({ changes, busy, onUndo, onPreview }) {
   // One line per file: its first change decides "created" vs "changed"; undo takes all of its changes back.
   const byFile = []
@@ -183,7 +183,7 @@ function FolderChanges({ changes, busy, onUndo, onPreview }) {
 }
 
 // The AI wants to run a command or delete something: the user decides.
-function ApprovalCard({ q, onAnswer }) {
+function ApprovalCard({ q, onAnswer, inProject }) {
   return (
     <div className="approval-card" role="alertdialog">
       {q.type === 'run' ? (
@@ -211,8 +211,8 @@ function ApprovalCard({ q, onAnswer }) {
           {q.type === 'run' ? 'Don’t run' : 'Keep it'}
         </button>
         {q.type === 'run' && (
-          <button className="ghost" title="Run this exact command without asking in this project from now on" onClick={() => onAnswer('always')}>
-            Always allow in this project
+          <button className="ghost" title={`Run this exact command without asking in this ${inProject ? 'project' : 'chat'} from now on`} onClick={() => onAnswer('always')}>
+            Always allow in this {inProject ? 'project' : 'chat'}
           </button>
         )}
       </div>

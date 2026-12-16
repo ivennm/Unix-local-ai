@@ -848,6 +848,19 @@ video.media-item { cursor: default; }
 .preview-toggle button.on { background: var(--accent-soft); color: var(--text); }
 
 /* Working folder (files-plan.md, step 4) */
+.chat-folder { position: relative; min-width: 0; }
+.chat-folder-on { background: transparent; cursor: pointer; max-width: 180px !important; }
+.chat-folder-on:hover { background: var(--hover); color: var(--text); }
+.chat-folder-pop {
+  position: absolute; left: 0; z-index: 30; width: 250px; padding: 6px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
+}
+.chat-folder-pop.up { bottom: calc(100% + 8px); }
+.chat-folder-pop.down { top: calc(100% + 8px); }
+.chat-folder-note { padding: 6px 8px 8px; overflow-wrap: anywhere; }
+.chat-folder-pop button { border: none; background: none; color: var(--text); text-align: left; padding: 7px 8px; border-radius: 8px; }
+.chat-folder-pop button:hover:not(:disabled) { background: var(--hover); }
+.chat-folder-pop button:disabled { opacity: 0.5; }
 .ws-chip { margin-left: auto; margin-right: 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .working-folder h3 { margin-top: 0; }
 .ws-path {

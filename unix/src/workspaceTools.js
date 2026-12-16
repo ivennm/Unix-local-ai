@@ -147,9 +147,9 @@ export function createWorkspaceToolset({ projectId, dir, coding, signal, onStep,
   return { tools, run }
 }
 
-export function workspaceInstructions({ dir, coding }) {
+export function workspaceInstructions({ dir, coding, inProject = true }) {
   return (
-    `This project has a working folder on the user's PC: ${dir}. You can list, read, create and change files in it with ` +
+    `This ${inProject ? 'project' : 'chat'} has a working folder on the user's PC: ${dir}. You can list, read, create and change files in it with ` +
     'the file tools (paths are relative to it). Work only there. Read a file before changing it, prefer edit_file for small ' +
     'changes, and keep files complete and working. ' +
     (coding
