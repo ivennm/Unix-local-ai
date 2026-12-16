@@ -48,7 +48,7 @@
   },
   "57:28": {
     "inputs": {
-      "unet_name": "z_image_bf16.safetensors",
+      "unet_name": "",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader"

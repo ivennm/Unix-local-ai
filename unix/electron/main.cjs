@@ -17,6 +17,7 @@ const { createUpdater } = require('./updater.cjs')
 const { createGateway } = require('./gateway.cjs')
 const { createFiles } = require('./files.cjs')
 const { createBackups } = require('./backups.cjs')
+const { createChatFiles, LOCKED_DIR } = require('./chatFiles.cjs')
 const { createWorkspaces } = require('./workspace.cjs')
 const { createLocalModels } = require('./localModels.cjs')
 const CATALOG = require('./catalog.json')
@@ -240,12 +241,12 @@ async function loadSettings() {
 
 const chatsFolder = () => path.join(settings.chatsDir, 'chats')
 const projectsFile = () => path.join(settings.chatsDir, 'projects.json')
-// Sidebar folders (Recents is the built-in one); a folder can have a password that hides its chats in the app.
-const foldersFile = () => path.join(settings.chatsDir, 'folders.json')
-
-function chatFile(id) {
-  if (!/^[a-z0-9-]+$/i.test(String(id))) throw new Error('Bad chat id')
-  return path.join(chatsFolder(), `${id}.json`)
+// Chats, and the sidebar folders (folders.json; Recents is the built-in one). A folder can have a password that hides
+// its chats in the app; their files are kept apart in "Locked chats" (electron/chatFiles.cjs).
+const chatFiles = createChatFiles({ getDir: () => settings.chatsDir, readJson, writeJson })
+const sortChats = async () => {
+  await chatFiles.sort()
+  await backups.sort(chatFiles.lockState)
 }
 
 ipcMain.handle('settings:get', () => settings)
@@ -271,8 +272,10 @@ ipcMain.handle('settings:setChatsDir', async (_e, dir) => {
   }
   // Backups come along too (backups.cjs); ones already there are kept.
   await fs.cp(backups.dir(), path.join(dir, 'Backup chats'), { recursive: true, force: false, errorOnExist: false }).catch(() => {})
+  await fs.cp(path.join(settings.chatsDir, LOCKED_DIR), path.join(dir, LOCKED_DIR), { recursive: true, force: false, errorOnExist: false }).catch(() => {})
   settings.chatsDir = dir
   await writeJson(SETTINGS_FILE, settings)
+  await sortChats().catch(() => {})
   return settings
 })
 
@@ -514,7 +517,9 @@ ipcMain.handle('models:delete', async (_e, model) => {
   const entry = fileEntry(name)
   if (entry) {
     if (entry.store === 'comfyui') await comfy.stop() // release file handles before deleting
-    await dl.deleteEntry(currentModelsDir(), entry, CATALOG)
+    // Files the user added themselves may need the same text encoder and VAE: those stay.
+    const found = (await localModels.scan().catch(() => null))?.models || []
+    await dl.deleteEntry(currentModelsDir(), entry, { models: [...CATALOG.models, ...found] })
     setPending((settings.pendingPulls || []).filter((m) => m !== name))
     return { ok: true }
   }
@@ -1023,31 +1028,26 @@ ipcMain.handle('folder:open', (_e, dir) => shell.openPath(dir))
 // Chats and projects live in the chats folder on this PC. The PC window reaches them over IPC, and a phone or
 // Mac in Mobile mode through the gateway (electron/gateway.cjs), so every device sees the same chats.
 const chatStore = {
-  async listChats() {
-    const files = await fs.readdir(chatsFolder()).catch(() => [])
-    const chats = await Promise.all(
-      files.filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(chatsFolder(), f), null))
-    )
-    return chats.filter(Boolean)
-  },
-  saveChat: (chat) => writeJson(chatFile(chat?.id), chat),
+  listChats: () => chatFiles.list(),
+  saveChat: (chat) => chatFiles.save(chat),
   // A copy goes to Backup chats first (electron/backups.cjs), with its attached files; then the chat and the
   // copies Unix kept of its files are deleted. If the backup can't be made, nothing is deleted.
   async deleteChat(id) {
-    const file = chatFile(id)
-    const chat = await readJson(file, null)
-    if (chat) {
-      await backups.save(chat)
+    await chatFiles.remove(id, async (chat, locked) => {
+      await backups.save(chat, locked)
       await attachments.remove(backups.attachmentsOf(chat))
-    }
-    await fs.rm(file, { force: true })
+    })
     // Its working folder and the files in it stay; only the link to it goes.
     if (settings.workspaces?.[String(id)]) await workspaces.clearFolder(id)
   },
   listProjects: () => readJson(projectsFile(), []),
   saveProjects: (projects) => writeJson(projectsFile(), Array.isArray(projects) ? projects : []),
-  listFolders: () => readJson(foldersFile(), []),
-  saveFolders: (folders) => writeJson(foldersFile(), Array.isArray(folders) ? folders : []),
+  listFolders: () => chatFiles.listFolders(),
+  // A folder that got or lost its password: its chats and their backups move to the right side.
+  async saveFolders(folders) {
+    await chatFiles.saveFolders(folders)
+    await backups.sort(chatFiles.lockState)
+  },
 }
 ipcMain.handle('chats:list', () => chatStore.listChats())
 ipcMain.handle('chats:save', (_e, chat) => chatStore.saveChat(chat))
@@ -1059,7 +1059,7 @@ ipcMain.handle('folders:save', (_e, folders) => chatStore.saveFolders(folders))
 const backups = createBackups({ getChatsDir: () => settings.chatsDir, inFilesFolder: (p) => attachments.inFiles(p) })
 ipcMain.handle('backups:list', async () => ({ dir: backups.dir(), backups: await backups.list() }))
 ipcMain.handle('backups:delete', (_e, ids) => backups.remove(ids))
-ipcMain.handle('backups:restore', (_e, id) => backups.restore(id, chatsFolder()))
+ipcMain.handle('backups:restore', (_e, id) => backups.restore(id, chatFiles))
 
 function createWindow() {
   const win = (mainWindow = new BrowserWindow({
@@ -1090,6 +1090,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   await loadSettings()
+  await sortChats().catch(() => {}) // versions before 0.9.7 kept locked chats with the others
   // The packaged page is file://, so let it read the local Ollama API's responses.
   session.defaultSession.webRequest.onHeadersReceived(
     { urls: [`${OLLAMA_URL}/*`] },

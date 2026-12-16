@@ -8,7 +8,7 @@ A Windows desktop app for running AI models on your own PC: chat, coding help, i
   - **Coding**: writes, explains and fixes code
   - **General chat**: everyday questions, writing help, and "what's in this image?"
   - **Max quality**: slower, but the strongest model your PC can run
-- **Image generation:** pictures from a text description (Z-Image Turbo, or Z-Image Base on 16 GB cards).
+- **Image generation:** pictures from a text description (Z-Image Turbo).
 - **Video / GIF:** short clips from a text description, which can be saved as GIFs (Wan 2.2).
 - **Voice:**
   - talk instead of typing (Parakeet speech-to-text)
@@ -96,6 +96,7 @@ Good to know:
 | AI engines (Ollama, ComfyUI, sherpa-onnx) and the search engine (SearXNG) | `%APPDATA%\Unix\runtime` |
 | Models | The folder you picked in setup (changeable in Settings) |
 | Chats, projects and folders | `Documents\Unix\Chats` (changeable in Settings) |
+| Chats in a folder with a password, and their backups | `Locked chats` inside the chats folder (kept apart, not encrypted) |
 | Backups of deleted chats | `Backup chats` inside the chats folder |
 | Files added to chats, and files the AI made | `Documents\Unix\Files` (changeable in Settings) |
 | Generated images and videos | `Documents\Unix\Images` (changeable in Settings) |
@@ -137,7 +138,7 @@ Unix downloads and runs these projects. Each has its own licence:
   - Qwen 3.6 / 3.8 (Apache 2.0)
   - Qwen4 35B-A3B Uncensored by [Atomic Chat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF) (Apache 2.0), the Experimental feature
   - Gemma 4 (Apache 2.0)
-  - Z-Image Turbo and Z-Image Base (Apache 2.0)
+  - Z-Image Turbo (Apache 2.0)
   - Wan 2.2 (Apache 2.0)
   - Parakeet TDT (CC BY 4.0)
   - Kokoro (Apache 2.0)

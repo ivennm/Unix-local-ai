@@ -123,9 +123,9 @@ function createLocalModels({ getModelsDir, catalog }) {
           found: true,
           note:
             'Found in your models folder.' +
-            (kind === 'z-image' ? (turbo ? ' Runs like Z-Image Turbo (8 steps).' : ' Runs like Z-Image Base (30 steps). If it’s a Turbo model, put “turbo” in the file name.') : ''),
+            (kind === 'z-image' ? (turbo ? ' Runs like Z-Image Turbo (8 steps).' : ' Uses 30 steps, so it’s slower than Turbo. If it’s a Turbo model, put “turbo” in the file name.') : ''),
           store: 'comfyui',
-          comfy: { workflow: kind === 'wan' ? 'wan22-ti2v-5b' : turbo ? 'z-image-turbo' : 'z-image-base', unet: name, clip, vae: k.vae },
+          comfy: { workflow: kind === 'wan' ? 'wan22-ti2v-5b' : turbo ? 'z-image-turbo' : 'z-image-30-steps', unet: name, clip, vae: k.vae },
           files: [
             { dir, name, size: st.size },
             { dir: 'text_encoders', name: clip, size: sizeOf('text_encoders', clip) },

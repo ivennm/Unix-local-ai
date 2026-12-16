@@ -1,6 +1,6 @@
 // Folder passwords. They hide a folder's chats in the app (on the PC and on the phone) until the password is typed;
-// the chat files themselves stay as they are in the chats folder (the user chose this over encryption, so a
-// forgotten password can be reset). Only a salted PBKDF2 hash of the password is stored, in folders.json.
+// the chat files are kept apart in "Locked chats" inside the chats folder (electron/chatFiles.cjs) but not encrypted
+// (the user chose this, so a forgotten password can be reset). Only a salted PBKDF2 hash of the password is stored, in folders.json.
 const ITERATIONS = 210000
 const enc = new TextEncoder()
 const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
